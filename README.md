@@ -64,6 +64,25 @@ Regras:
 - **conteúdo endereçado**: a chave no S3 é o sha256 do arquivo, e o `artifactd` devolve
   `cache-control: immutable`. Republicar bytes idênticos não duplica nada.
 
+## Versões
+
+Pinadas em `mise.toml` (dev) e por digest (containers). Fonte: upstream consultado em 2026-12-06.
+
+| Componente | Versão | Por quê |
+|---|---|---|
+| Rust | **1.100.1** | stable do canal oficial no dia; `rust-toolchain.toml` no `artifactd` |
+| PHP / Laravel | **8.6** / **13.45.0** | imagem `php:8.6-cli` pinada por digest |
+| Svelte | **5.60.2** | última do lock |
+| Vite | **7.3.8** | a 8.4.1 é a última; segurada até validar o plugin `@sveltejs/vite-plugin-svelte` |
+| Node / pnpm | **26.14.0** / **12.16.1** | LTS atual do Node |
+| floci | `floci/floci` por **digest** | `latest` não é versão |
+| Bases de build | `rust:1.100-slim`, `debian:stable-slim`, `php:8.6-cli`, `composer:2` por **digest** | rebuild reproduzível |
+
+```sh
+mise install          # rust, node, pnpm
+docker compose build  # confere os digests
+```
+
 ## Rodar
 
 ```sh

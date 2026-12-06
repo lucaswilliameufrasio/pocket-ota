@@ -1,0 +1,6 @@
+# Ferramentas de desenvolvimento do pocket-ota.
+# PHP não entra aqui: a API roda dentro do container `php:8.6-cli` (pinado por digest).
+[tools]
+rust = "1.100.1"
+node = "26.14.0"
+pnpm = "12.16.1"
