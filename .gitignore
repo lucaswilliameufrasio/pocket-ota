@@ -1,0 +1,18 @@
+# runtime artifacts
+.env
+*.log
+
+# artifactd
+services/artifactd/target/
+
+# api
+services/api/vendor/
+services/api/database/database.sqlite
+services/api/storage/*.key
+services/api/bootstrap/cache/*.php
+
+# admin
+services/admin/node_modules/
+services/admin/dist/
+
+.DS_Store
