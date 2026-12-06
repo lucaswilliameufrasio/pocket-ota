@@ -11,8 +11,13 @@ Três serviços, cada um com um trabalho que justifica existir separado:
 | Serviço | Stack | Papel |
 |---|---|---|
 | `artifactd` | Rust (axum) | plano de artefatos: recebe o `.hbc`, calcula sha256, grava no S3 e serve com cache imutável |
-| `api` | Laravel | plano de controle: apps, canais, releases, resolução de manifesto e trava por versão nativa |
+| `api` | **Laravel (PHP)** — pendente de migração | plano de controle: apps, canais, releases, resolução de manifesto e trava por versão nativa |
 | `admin` | Svelte + Vite | painel: publica, lista e remove releases |
+
+> **Dívida registrada (#1):** o pedido era [Laravel for Rust](https://github.com/laravel/rust), o framework
+> full-stack em Rust, e a entrega saiu em PHP Laravel. O contrato (`docs/contract.md`) não muda com a
+> migração — muda a implementação. O `artifactd` fica como está até decidirmos se o framework cobre o
+> plano de artefatos.
 
 O S3 local é o [floci](https://floci.io) (`floci/floci:latest`), então nada toca AWS de verdade em
 desenvolvimento. O mesmo SDK do Rust aponta para S3 real trocando só as variáveis de ambiente.
@@ -98,6 +103,8 @@ Fluxo completo exercitado localmente em 2026-12-06, com o `main.hbc` real de um 
 
 ## O que falta
 
+- **migrar a `api` para Laravel for Rust** (#1): hoje é PHP. Mesmo contrato, e vale reavaliar se o
+  `artifactd` continua separado.
 - **autoria**: hoje o registro não guarda quem cadastrou/publicou; com mais de um operador isso vira
   auditoria obrigatória.
 - **integração no cliente**: módulo nativo de escrita do bundle + escolha do arquivo no launch +
