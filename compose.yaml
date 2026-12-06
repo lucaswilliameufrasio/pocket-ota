@@ -1,0 +1,49 @@
+name: pocket-ota
+
+services:
+  floci:
+    image: floci/floci:latest
+    ports:
+      - "4566:4566"
+
+  artifactd:
+    build: ./services/artifactd
+    environment:
+      AWS_ENDPOINT_URL: http://floci:4566
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_DEFAULT_REGION: us-east-1
+      BUCKET: pocket-ota
+      PORT: "8090"
+      RUST_LOG: artifactd=info
+    ports:
+      - "8090:8090"
+    depends_on:
+      - floci
+
+  api:
+    build: ./services/api
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "false"
+      DB_CONNECTION: sqlite
+      OTA_ADMIN_TOKEN: dev-admin-token
+      # What the device downloads from (must be reachable from the phone/simulator).
+      OTA_ARTIFACTS_BASE: ${OTA_ARTIFACTS_BASE:-http://localhost:8090}
+      # What the API uses to confirm an upload exists (container network).
+      OTA_ARTIFACTS_PROBE: http://artifactd:8090
+    ports:
+      - "8080:8000"
+    volumes:
+      # The SQLite file must survive image rebuilds, otherwise every deploy
+      # silently wipes the release history.
+      - api-db:/app/database
+    command: >
+      sh -c "touch database/database.sqlite
+      && php artisan migrate --force
+      && php artisan serve --host 0.0.0.0 --port 8000"
+    depends_on:
+      - artifactd
+
+volumes:
+  api-db:
