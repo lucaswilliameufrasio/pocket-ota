@@ -21,6 +21,7 @@
     notes: string | null
     url: string
     publishedAt: string
+    publishedBy: string | null
   }
 
   type Adoption = {
@@ -471,7 +472,7 @@
   {:else if screen === 'detail'}
     {#if currentRelease}
       <section class="record-detail"><h2>{currentRelease.app} <span class="version">{currentRelease.version}</span></h2>
-        <dl><div><dt>Plataforma</dt><dd>{currentRelease.platform === 'ios' ? 'iOS' : 'Android'}</dd></div><div><dt>Canal</dt><dd>{currentRelease.channel}</dd></div><div><dt>Publicada em</dt><dd>{date.format(new Date(currentRelease.publishedAt))}</dd></div><div><dt>Build nativo mínimo</dt><dd>{currentRelease.minNative}</dd></div><div><dt>Tamanho</dt><dd>{number.format(currentRelease.size)} bytes</dd></div><div><dt>Atualização</dt><dd>{currentRelease.mandatory ? 'Obrigatória' : 'Opcional'}</dd></div></dl>
+        <dl><div><dt>Plataforma</dt><dd>{currentRelease.platform === 'ios' ? 'iOS' : 'Android'}</dd></div><div><dt>Canal</dt><dd>{currentRelease.channel}</dd></div><div><dt>Publicada em</dt><dd>{date.format(new Date(currentRelease.publishedAt))}</dd></div><div><dt>Publicada por</dt><dd>{currentRelease.publishedBy ?? '—'}</dd></div><div><dt>Build nativo mínimo</dt><dd>{currentRelease.minNative}</dd></div><div><dt>Tamanho</dt><dd>{number.format(currentRelease.size)} bytes</dd></div><div><dt>Atualização</dt><dd>{currentRelease.mandatory ? 'Obrigatória' : 'Opcional'}</dd></div></dl>
         <h3>Notas</h3><p class="notes">{currentRelease.notes || 'Sem notas.'}</p>
         <h3>SHA-256 do bundle</h3><code>{currentRelease.sha256}</code><p><a href={currentRelease.url} target="_blank" rel="noreferrer">Abrir bundle (nova aba)</a></p>
       </section>
