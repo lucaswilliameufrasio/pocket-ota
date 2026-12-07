@@ -1,5 +1,5 @@
 # Ferramentas de desenvolvimento do pocket-ota.
-# PHP não entra aqui: a API roda dentro do container `php:8.6-cli` (pinado por digest).
+# A API é Rust agora: `cd services/api && cargo run -- serve` usa este toolchain.
 [tools]
 rust = "1.100.1"
 node = "26.14.0"
