@@ -40,28 +40,30 @@ services:
     environment:
       APP_ENV: local
       APP_DEBUG: "false"
+      APP_KEY: base64:9kpAkRoZaylLyvv4eqWxbNXaZJPE6X1RHULaQELf0Ck=
       DB_CONNECTION: sqlite
+      DATABASE_URL: sqlite://storage/app/database.sqlite?mode=rwc
       OTA_ADMIN_TOKEN: dev-admin-token
       # What the device downloads from (must be reachable from the phone/simulator).
       OTA_ARTIFACTS_BASE: ${OTA_ARTIFACTS_BASE:-http://localhost:8090}
       # What the API uses to confirm an upload exists (container network).
       OTA_ARTIFACTS_PROBE: http://artifactd:8090
+      OTA_ARTIFACTS_TOKEN: dev-admin-token
+      # No default on purpose: an unsigned manifest is refused by every client
+      # that pins a key, so deploying without one must fail loudly.
+      OTA_SIGNING_KEY: ${OTA_SIGNING_KEY:?set OTA_SIGNING_KEY in .env}
+      OTA_SIGNING_KEY_ID: k1
     ports:
       - "8080:8000"
     volumes:
       # The SQLite file must survive image rebuilds, otherwise every deploy
       # silently wipes the release history.
-      - api-db:/app/database
-      # Bind the source in development: without it every controller edit means
-      # `docker compose build`, and the container silently runs stale code.
-      - ./services/api:/app
+      - api-rust-db:/app/storage/app
     command: >
-      sh -c "touch database/database.sqlite
-      && php artisan migrate --force
-      && php artisan serve --host 0.0.0.0 --port 8000"
+      sh -c "api migrate -n && api serve"
     depends_on:
       - artifactd
 
 volumes:
-  api-db:
+  api-rust-db:
   floci-data:

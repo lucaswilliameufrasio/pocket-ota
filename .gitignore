@@ -6,10 +6,8 @@
 services/artifactd/target/
 
 # api
-services/api/vendor/
-services/api/database/database.sqlite
-services/api/storage/*.key
-services/api/bootstrap/cache/*.php
+services/api/target/
+services/api/storage/app/database.sqlite
 
 # admin
 services/admin/node_modules/

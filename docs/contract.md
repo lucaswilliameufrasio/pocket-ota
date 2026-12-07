@@ -116,7 +116,7 @@ POST /artifacts            (artifactd, multipart, campo `file`, Bearer token)
 → { "sha256": "85cb60…", "size": 8888, "key": "bundles/85cb60….hbc" }
 ```
 
-Depois o registro no Laravel:
+Depois o registro na `api`:
 
 ```http
 POST /v1/releases

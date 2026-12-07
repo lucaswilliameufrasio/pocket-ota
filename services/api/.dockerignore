@@ -1,4 +1,6 @@
-vendor/
-node_modules/
+target
+node_modules
+storage/app/database.sqlite
+storage/logs
 .env
-database/database.sqlite
+.git
