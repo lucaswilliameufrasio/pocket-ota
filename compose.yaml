@@ -8,6 +8,12 @@ services:
       # Object bodies live here. Without a volume, recreating the container
       # wipes every published artifact while the API rows survive.
       - floci-data:/app/data
+    environment:
+      # The stock image defaults to memory mode: the volume alone would still
+      # lose every object on restart. hybrid keeps reads in memory and flushes
+      # to the volume.
+      FLOCI_STORAGE_MODE: hybrid
+      FLOCI_STORAGE_PERSISTENT_PATH: /app/data
     ports:
       - "4566:4566"
 
