@@ -8,6 +8,9 @@ use Illuminate\Support\Facades\Route;
 // Clients read the manifest with no credentials: it is a public contract.
 Route::get('/apps/{app}/manifest/{platform}', [ManifestController::class, 'show']);
 
+// Public half of the signing key. Public by design: it is what the app pins.
+Route::get('/signing-key', [ManifestController::class, 'signingKey']);
+
 // Admin surface. The bearer token is enforced by the middleware below.
 Route::middleware('ota.admin')->group(function () {
     Route::get('/apps', [AppController::class, 'index']);

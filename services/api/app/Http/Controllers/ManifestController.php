@@ -4,11 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\AppEntry;
 use App\Models\Release;
+use App\Support\ManifestSigner;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class ManifestController extends Controller
 {
+    public function __construct(private readonly ManifestSigner $signer) {}
+
     /**
      * The update the client should install, or 204 when it is already current.
      *
@@ -53,15 +56,53 @@ class ManifestController extends Controller
             return response()->json(null, 204);
         }
 
-        return response()->json([
+        // An unsigned manifest is not a degraded manifest, it is a broken
+        // deployment: every client that pins a key would refuse it. Fail loudly
+        // here instead of letting devices quietly stop updating.
+        if (! $this->signer->isConfigured()) {
+            return response()->json([
+                'message' => 'Manifest signing is not configured: set OTA_SIGNING_KEY.',
+            ], 503);
+        }
+
+        $fields = [
+            'app' => $app,
+            'platform' => $platform,
+            'channel' => $channel,
             'version' => $latest->version,
             'sha256' => $latest->sha256,
-            'size' => $latest->size,
-            'url' => $this->artifactUrl($latest->sha256),
-            'mandatory' => $latest->mandatory,
-            'minNative' => $latest->min_native,
-            'notes' => $latest->notes ?? '',
+            'size' => (int) $latest->size,
+            'minNative' => (int) $latest->min_native,
+            'mandatory' => (bool) $latest->mandatory,
+            'notes' => (string) ($latest->notes ?? ''),
             'publishedAt' => $latest->published_at->toIso8601ZuluString(),
+        ];
+
+        return response()->json([
+            ...$fields,
+            'url' => $this->artifactUrl($latest->sha256),
+            'signature' => [
+                'alg' => ManifestSigner::ALGORITHM,
+                'kid' => $this->signer->keyId(),
+                'value' => $this->signer->sign($this->signer->payload($fields)),
+            ],
+        ]);
+    }
+
+    /**
+     * Public half of the signing key, so an operator can pin it in the app
+     * without ever handling the secret.
+     */
+    public function signingKey(): JsonResponse
+    {
+        if (! $this->signer->isConfigured()) {
+            return response()->json(['message' => 'Manifest signing is not configured.'], 503);
+        }
+
+        return response()->json([
+            'kid' => $this->signer->keyId(),
+            'alg' => ManifestSigner::ALGORITHM,
+            'publicKey' => $this->signer->publicKey(),
         ]);
     }
 

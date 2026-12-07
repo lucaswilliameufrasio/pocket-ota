@@ -40,14 +40,16 @@ Detalhado em [`docs/contract.md`](docs/contract.md). Em resumo:
 ```json
 GET /v1/apps/roleta/manifest/ios?native=7&version=1.1.0&channel=stable
 200 {
+  "app": "roleta", "platform": "ios", "channel": "stable",
   "version": "1.2.0",
   "sha256": "85cb60…",
   "size": 8888,
-  "url": "http://10.99.99.134:8090/artifacts/85cb60….hbc",
-  "mandatory": false,
   "minNative": 7,
+  "mandatory": false,
   "notes": "corrige o giro travado",
-  "publishedAt": "2026-12-06T22:36:46Z"
+  "publishedAt": "2026-12-06T22:36:46Z",
+  "url": "http://10.99.99.134:8090/artifacts/85cb60….hbc",
+  "signature": { "alg": "ed25519", "kid": "k1", "value": "KSUV6C9…" }
 }
 204 // já está na versão corrente, ou nada compatível com o build nativo
 ```
@@ -62,7 +64,15 @@ Regras:
   sobrescreve.
 - **rollback = delete**: remover a release ruim devolve os clientes à anterior.
 - **conteúdo endereçado**: a chave no S3 é o sha256 do arquivo, e o `artifactd` devolve
-  `cache-control: immutable`. Republicar bytes idênticos não duplica nada.
+  `cache-control: immutable`. Republicar bytes idênticos não duplica nada. O download recalcula o
+  hash: objeto corrompido vira erro no read, não bundle truncado no aparelho.
+- **manifesto assinado**: Ed25519 sobre `app`, `platform`, `channel`, `version`, `sha256`, `size`,
+  `minNative`, `mandatory`, `publishedAt` e o hash das notas. O app fixa a chave pública e recusa o
+  que não fechar — host ou CDN comprometido não consegue empurrar bytecode.
+- **superfície de escrita fechada**: upload, listagem e remoção no `artifactd` exigem Bearer; o
+  `GET /artifacts/{sha256}` continua público para os aparelhos.
+- **retenção**: `php artisan ota:gc` apaga artefato órfão com carência de 30 dias (dry-run por
+  padrão).
 
 ## Versões
 
@@ -105,20 +115,27 @@ docker compose up -d api
 
 ## Validado
 
-Fluxo completo exercitado localmente em 2026-12-06, com o `main.hbc` real de um build de release do
-`RoletaDeBar` (8.888 bytes):
+Em **2026-12-07**, com o app real (`RoletaDeBar`), build de *release* em simulador iOS e emulador
+Android — não em teste unitário:
 
-- upload → `{"sha256":"85cb6017…","size":8888}`
-- publicar `1.1.0` → `201` com URL do artefato
-- manifesto para cliente `1.0.0`/`native 1` → `200` com `1.1.0`
-- manifesto para `native 0` → `204` (trava nativa funcionando)
-- manifesto para cliente já em `1.1.0` → `204`
-- download pelo URL do manifesto → sha256 igual e `cmp` idêntico ao bytecode do build
-- sem token → `401`; artefato inexistente → `422`
-- app com typo no publish (`rolet`) → `422` com `errors.app`
-- plataforma não declarada (`mpc`/`android`) → `422` com `errors.platform`
-- app inexistente no manifesto → `404`; plataforma não declarada → `404`; canal não declarado → `422`
-- acesso do Mac (10.99.99.134) ao artifactd e à API → `200`
+- manifesto assinado (`kid k1`) servido e **verificado dentro do Hermes** nas duas plataformas;
+  aceitou a `1.6.0` (76 KB), conferiu `sha256`, mostrou a faixa e, ao reabrir, rodou o bundle novo;
+- **manifesto assinado por outra chave com o mesmo `kid`**: a verificação local devolve
+  `signature does not match the manifest` e o app **não** oferece atualização — fica na versão atual.
+  Depois o segredo original foi restaurado e a release de teste removida;
+- **bundle velho de outro framework não derruba mais o Android**: o loader descarta o arquivo e cai no
+  bundle embutido. Antes o processo morria com `FATAL EXCEPTION … Rebuild the app and its bytecode`,
+  ou seja, sem UI para se recuperar;
+- `ota:gc`: artefato órfão apagado com `--apply` e o `GET` correspondente passou a `404`;
+- `artifactd`: upload/list/delete sem token → `401`; `GET /artifacts/{sha256}` segue público;
+- `503` quando a API está sem `OTA_SIGNING_KEY`, em vez de servir manifesto que o app recusaria.
+
+Testes automatizados: **6 PHPUnit** (assinatura, adulteração, sem chave, `204`, chave pública, layout
+do payload), **11 bun** (o mesmo vetor assinado pelo PHP, adulteração, `kid`/`alg` desconhecido) e
+**2 Rust** (caminho do sha256, comparação de token).
+
+O fluxo anterior (cadastro, `minNative`, rollback por delete, artefato endereçado) segue coberto em
+`docs/contract.md`.
 
 ## O que falta
 
@@ -126,17 +143,11 @@ Fluxo completo exercitado localmente em 2026-12-06, com o `main.hbc` real de um 
   `artifactd` continua separado.
 - **autoria**: hoje o registro não guarda quem cadastrou/publicou; com mais de um operador isso vira
   auditoria obrigatória.
-- **integração no cliente**: módulo nativo de escrita do bundle + escolha do arquivo no launch +
-  tela de "atualização pronta". É o próximo bloco, e o mesmo código precisa valer para Android.
 - **auth de produção**: token único de admin; o certo é OIDC ou chave por app com escopo.
 - **CDN**: o `artifactd` serve direto. Em produção, atrás de CDN com o mesmo cache imutável.
 - **métricas de adoção**: saber quantos clientes pegaram cada versão exige um evento do app.
-- **assinatura do manifesto**: hoje o cliente confia em HTTPS + sha256 do artefato; assinar o
-  manifesto (Ed25519) fecha a cadeia mesmo com host comprometido.
-- **retenção**: nada apaga artefatos órfãos ainda.
-- **integridade do manifesto**: o `HEAD` no publish confirma que o artefato existe, mas o manifesto
-  não revalida no read. Se o storage perder um objeto, o cliente recebe `502` até republicar — foi o
-  que aconteceu quando o `floci` rodou sem volume (corrigido: `floci-data`).
+- **pós-quântico**: Ed25519 hoje; `alg`/`kid` no manifesto deixam ML-DSA (iOS 26 / Android 17) entrar
+  como rotação de chave, sem redesenho. O porquê está em `docs/contract.md`.
 
 ## Licença
 
