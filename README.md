@@ -134,6 +134,9 @@ Fluxo completo exercitado localmente em 2026-12-06, com o `main.hbc` real de um 
 - **assinatura do manifesto**: hoje o cliente confia em HTTPS + sha256 do artefato; assinar o
   manifesto (Ed25519) fecha a cadeia mesmo com host comprometido.
 - **retenção**: nada apaga artefatos órfãos ainda.
+- **integridade do manifesto**: o `HEAD` no publish confirma que o artefato existe, mas o manifesto
+  não revalida no read. Se o storage perder um objeto, o cliente recebe `502` até republicar — foi o
+  que aconteceu quando o `floci` rodou sem volume (corrigido: `floci-data`).
 
 ## Licença
 
