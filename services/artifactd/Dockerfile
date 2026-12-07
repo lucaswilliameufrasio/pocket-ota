@@ -5,8 +5,8 @@ COPY Cargo.toml ./
 COPY src ./src
 RUN cargo build --release
 
-# debian:stable-slim, pinado por digest (2026-12-06)
-FROM debian:stable-slim@sha256:a64d9dbf633e2a2503afac76be521dc25d9b5765150b30d31a3914d4ae969cab
+# Debian 13.8 (trixie); "stable" muda de major, o número não.
+FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
