@@ -121,6 +121,19 @@ printf 'OTA_ARTIFACTS_BASE=http://192.168.0.10:8090\n' > .env
 docker compose up -d api
 ```
 
+## Produção
+
+- **CDN**: aponte `OTA_ARTIFACTS_BASE` para o host do CDN. O `artifactd` já responde
+  `cache-control: immutable` e a URL é o sha256, então o cache pode ser permanente. O manifesto
+  **não** deve ser cacheado (ou TTL de segundos): ele muda a cada publish.
+- **Banco**: SQLite serve uma instância. Duas réplicas atrás de um balanceador precisam de
+  `DATABASE_URL=postgres://…` (a feature `database-postgres` já está no `Cargo.toml`).
+- **Segredos**: `OTA_SIGNING_KEY`, `OTA_ADMIN_TOKEN` e `OTA_ARTIFACTS_TOKEN` vêm do cofre do host,
+  nunca do repositório. Rotação da chave: publique um build que confie nos dois `kid`s, troque
+  `OTA_SIGNING_KEY_ID`, depois remova o antigo.
+- **Retenção**: `api ota:gc --apply` num cron diário (dry-run é o padrão).
+- **Health**: `GET /up`.
+
 ## Validado
 
 Em **2026-12-07**, com o app real (`RoletaDeBar`), build de *release* em simulador iOS e emulador
@@ -157,13 +170,12 @@ O fluxo anterior (cadastro, `minNative`, rollback por delete, artefato endereça
 
 ## O que falta
 
-- **frontend do scaffold**: o app Laravel for Rust mantém a página Inertia de boas-vindas que a API
-  não usa; remover enxuga o binário, mas não muda o contrato.
-- **autoria**: hoje o registro não guarda quem cadastrou/publicou; com mais de um operador isso vira
-  auditoria obrigatória.
-- **auth de produção**: token único de admin; o certo é OIDC ou chave por app com escopo.
-- **CDN**: o `artifactd` serve direto. Em produção, atrás de CDN com o mesmo cache imutável.
-- **métricas de adoção**: saber quantos clientes pegaram cada versão exige um evento do app.
+- **auth com Muira**: o token único continua; falta decidir BFF vs SPA e registrar o client no
+  console. O desenho e o que já está pronto estão em [`docs/auth.md`](docs/auth.md).
+- **CDN**: configurar o host e o TTL do manifesto em produção (ver Produção).
+- **retenção automática**: `ota:gc` existe, mas roda à mão; falta um cron no host.
+- **autoria real**: `createdBy`/`publishedBy` são rótulos (`OTA_OPERATOR`); viram identidade quando
+  o OIDC entrar.
 - **pós-quântico**: Ed25519 hoje; `alg`/`kid` no manifesto deixam ML-DSA (iOS 26 / Android 17) entrar
   como rotação de chave, sem redesenho. O porquê está em `docs/contract.md`.
 
