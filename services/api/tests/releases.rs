@@ -137,6 +137,7 @@ async fn publishing_republishing_and_removing_a_release_moves_the_manifest(app: 
         .await;
     created.assert_created();
     let id = created.json()["data"]["id"].as_u64().unwrap();
+    assert_eq!(created.json()["data"]["publishedBy"], "test-operator");
 
     app.get("/v1/apps/roleta/manifest/ios?channel=stable&native=7&version=1.1.0")
         .await

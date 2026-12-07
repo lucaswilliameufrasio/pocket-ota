@@ -20,6 +20,7 @@ pub struct AppEntry {
     pub name: String,
     pub platforms: StringList,
     pub channels: StringList,
+    pub created_by: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -39,6 +40,7 @@ pub fn present_app(app: &AppEntry) -> serde_json::Value {
         "name": app.name,
         "platforms": app.platforms.0,
         "channels": app.channels.0,
+        "createdBy": app.created_by,
         "createdAt": app.created_at.format("%Y-%m-%dT%H:%M:%SZ"),
     })
 }

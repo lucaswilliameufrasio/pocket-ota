@@ -26,6 +26,11 @@ pub struct Ota {
     /// Travels in the manifest so the app can rotate keys without a redesign.
     #[env("OTA_SIGNING_KEY_ID", default = "k1")]
     pub signing_key_id: String,
+
+    /// Label recorded on apps and releases. It names the operator, it does not
+    /// authenticate them: the bearer token is still the only credential.
+    #[env("OTA_OPERATOR", default = "operator")]
+    pub operator: String,
 }
 
 impl Ota {

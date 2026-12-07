@@ -15,6 +15,7 @@ pub struct Release {
     #[default]
     pub mandatory: bool,
     pub notes: Option<String>,
+    pub published_by: Option<String>,
     pub published_at: Timestamp,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -38,6 +39,7 @@ impl Release {
             "size": self.size,
             "mandatory": self.mandatory,
             "notes": self.notes,
+            "publishedBy": self.published_by,
             "url": format!("{}/artifacts/{}", artifacts_base.trim_end_matches('/'), self.sha256),
             "publishedAt": self.published_at_iso(),
         })

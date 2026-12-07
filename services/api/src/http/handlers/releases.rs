@@ -145,6 +145,7 @@ pub async fn store(
                 sha256: form.sha256,
                 size: form.size,
                 notes: form.notes,
+                published_by: Some(ota.operator.clone()),
                 mandatory: form.mandatory.unwrap_or(false),
                 published_at: laravel::now(),
             })
@@ -163,6 +164,7 @@ pub async fn store(
                 size: form.size,
                 mandatory: form.mandatory.unwrap_or(false),
                 notes: form.notes,
+                published_by: Some(ota.operator.clone()),
                 published_at: laravel::now(),
             })
             .await?

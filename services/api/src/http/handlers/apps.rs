@@ -1,8 +1,10 @@
+use laravel::config::Section;
 use laravel::http::Created;
 use laravel::model::create;
 use laravel::prelude::*;
 use serde_json::json;
 
+use crate::config::ota::Ota;
 use crate::models::{AppEntry, StringList, present_app};
 
 #[laravel::input]
@@ -28,7 +30,10 @@ pub async fn index() -> laravel::Result<Json<serde_json::Value>> {
     Ok(Json(json!({ "data": data })))
 }
 
-pub async fn store(Valid(mut form): Valid<NewApp>) -> laravel::Result<Created<serde_json::Value>> {
+pub async fn store(
+    ota: Section<Ota>,
+    Valid(mut form): Valid<NewApp>,
+) -> laravel::Result<Created<serde_json::Value>> {
     // Deduplicate without reordering: the operator's order is what the admin
     // panel shows, and the contract does not promise a sorted list.
     let mut seen = std::collections::HashSet::new();
@@ -41,6 +46,7 @@ pub async fn store(Valid(mut form): Valid<NewApp>) -> laravel::Result<Created<se
         name: form.name,
         platforms: StringList(form.platforms),
         channels: StringList(form.channels),
+        created_by: Some(ota.operator.clone()),
     })
     .await?;
 

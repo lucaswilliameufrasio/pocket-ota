@@ -106,6 +106,37 @@ Content-Type: application/json
 ```
 
 `201` devolve o app criado. `422` traz os erros por campo (`errors.slug`, `errors.platforms`, …).
+O app guarda `createdBy` (o `OTA_OPERATOR` configurado) — um rótulo de quem operou, não uma
+identidade: o token continua sendo a única credencial.
+
+## Adoção (app → servidor)
+
+O app reporta um lançamento; o servidor conta. **Nenhum identificador viaja**: a linha é
+`app/platform/version/native/dia` com um contador, então a resposta é "quantos lançamentos na 1.7.0
+hoje" sem guardar nada que identifique um aparelho.
+
+```http
+POST /v1/apps/{app}/telemetry        (público, sem credencial)
+Content-Type: application/json
+
+{ "platform": "ios", "version": "1.7.0", "native": 2 }
+→ 204
+```
+
+App ou plataforma desconhecidos também respondem `204`: telemetria é *fire-and-forget*, e um `404`
+só ensinaria a quem sonda quais slugs existem.
+
+Leitura (admin), agregada por plataforma/versão:
+
+```http
+GET /v1/apps/{app}/adoption
+Authorization: Bearer <token>
+
+200 { "data": { "launches": 4, "versions": [
+  { "platform": "ios", "version": "1.6.0", "hits": 1 },
+  { "platform": "ios", "version": "1.7.0", "hits": 3 }
+] } }
+```
 
 ## Publicar release (admin)
 
@@ -135,7 +166,8 @@ Regras aplicadas pelo servidor:
 - `channel` precisa estar em `apps.channels`;
 - `version` é semver `x.y.z`;
 - o artefato precisa existir no `artifactd` (HEAD antes de gravar, senão `422`);
-- a chave primária lógica é `(app, platform, channel, version)`; republicar a mesma versão atualiza.
+- a chave primária lógica é `(app, platform, channel, version)`; republicar a mesma versão atualiza
+  e regrava `publishedBy` (o `OTA_OPERATOR` daquele publish).
 
 ### Remover (rollback)
 

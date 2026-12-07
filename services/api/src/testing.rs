@@ -28,6 +28,7 @@ pub fn configure() -> ApplicationBuilder {
             ("OTA_ARTIFACTS_PROBE", "http://artifacts.test"),
             ("OTA_SIGNING_KEY", TEST_SIGNING_KEY),
             ("OTA_SIGNING_KEY_ID", "k-test"),
+            ("OTA_OPERATOR", "test-operator"),
             ("QUEUE_CONNECTION", "sync"),
             ("SEARCH_ENGINE", "database"),
             ("SESSION_DRIVER", "memory"),

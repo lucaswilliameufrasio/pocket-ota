@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount, tick } from 'svelte'
   type AppEntry = {
     id: number
     slug: string
@@ -22,14 +23,29 @@
     publishedAt: string
   }
 
-  let token = $state(localStorage.getItem('ota-token') ?? 'dev-admin-token')
+  type Adoption = {
+    launches: number
+    versions: { platform: string; version: string; hits: number }[]
+  }
+
+  const initialToken = localStorage.getItem('ota-token') ?? 'dev-admin-token'
+  let token = $state(initialToken)
   let apps = $state<AppEntry[]>([])
   let releases = $state<Release[]>([])
   let status = $state<{ kind: 'ok' | 'error'; text: string } | null>(null)
   let busy = $state(false)
   let loading = $state(true)
   let file = $state<File | null>(null)
-  let fileKey = $state(0)
+  let loadError = $state<string | null>(null)
+  let accessInput = $state(initialToken)
+  let heading = $state<HTMLHeadingElement>()
+  let releaseFilter = $state('')
+  let adoption = $state<Adoption | null>(null)
+  let adoptionApp = $state('')
+  let adoptionError = $state<string | null>(null)
+  let confirming = $state(false)
+  let confirmButton = $state<HTMLButtonElement>()
+  let removeTrigger = $state<HTMLButtonElement>()
   let errors = $state<Record<string, string>>({})
 
   let register = $state({ slug: '', name: '', platforms: ['ios'] as string[], channels: 'stable,beta' })
@@ -72,18 +88,52 @@
     }
   }
 
-  async function load() {
-    const response = await fetch('/v1/releases', { headers: { Authorization: `Bearer ${token}` } })
-    const appsResponse = await fetch('/v1/apps', { headers: { Authorization: `Bearer ${token}` } })
-    if (!response.ok || !appsResponse.ok) {
-      status = { kind: 'error', text: `Falha ao carregar (${response.status}/${appsResponse.status}). Confira o token.` }
-      return
+  async function loadAdoption(slug: string) {
+    adoptionApp = slug
+    adoption = null
+    adoptionError = null
+    if (slug === '') return
+    try {
+      const response = await fetch(`/v1/apps/${encodeURIComponent(slug)}/adoption`, { headers: authHeaders() })
+      if (!response.ok) {
+        adoptionError = `Falha ao carregar a adoção (${response.status}).`
+        return
+      }
+      adoption = (await response.json()).data
+    } catch {
+      adoptionError = 'Não foi possível conectar ao servidor.'
     }
-    releases = (await response.json()).data
-    apps = (await appsResponse.json()).data
-    loading = false
-    if (form.app === '' && apps.length > 0) {
-      pickApp(apps[0].slug)
+  }
+
+  async function load() {
+    loading = true
+    loadError = null
+    try {
+      const headers = authHeaders()
+      const [releasesResponse, appsResponse] = await Promise.all([
+        fetch('/v1/releases', { headers }), fetch('/v1/apps', { headers }),
+      ])
+      if (!releasesResponse.ok || !appsResponse.ok) {
+        const unauthorized = [releasesResponse.status, appsResponse.status].some(code => code === 401 || code === 403)
+        loadError = unauthorized ? 'O token não tem acesso. Confira o token e tente novamente.' : 'Não foi possível carregar os dados. Tente novamente.'
+        return false
+      }
+      releases = (await releasesResponse.json()).data
+      apps = (await appsResponse.json()).data
+      if (screen === 'adoption' && adoptionApp === '') {
+        void loadAdoption(apps[0]?.slug ?? '')
+      }
+      if (screen === 'publish' && appQuery && apps.some(app => app.slug === appQuery)) {
+        pickApp(appQuery)
+      } else if (!apps.some(app => app.slug === form.app)) {
+        pickApp(apps[0]?.slug ?? '')
+      }
+      return true
+    } catch {
+      loadError = 'Não foi possível conectar ao servidor. Tente novamente.'
+      return false
+    } finally {
+      loading = false
     }
   }
 
@@ -101,6 +151,7 @@
     const trimmed = register.name.trim()
     if (trimmed === '') {
       registerErrors = { name: 'Dê um nome ao app.' }
+      await focusInvalid()
       return
     }
     const channelsList = register.channels
@@ -109,9 +160,16 @@
       .filter((channel) => channel !== '')
     if (channelsList.length === 0) {
       registerErrors = { channels: 'Informe pelo menos um canal.' }
+      await focusInvalid()
+      return
+    }
+    if (register.platforms.length === 0) {
+      registerErrors = { platforms: 'Escolha pelo menos uma plataforma.' }
+      await focusInvalid()
       return
     }
     busy = true
+    status = null
     try {
       const response = await fetch('/v1/apps', {
         method: 'POST',
@@ -134,12 +192,15 @@
       if (!response.ok) {
         registerErrors = fieldErrors(payload)
         status = { kind: 'error', text: payload.message ?? `Erro ${response.status}` }
+        await focusInvalid()
         return
       }
       status = { kind: 'ok', text: `App ${payload.data.slug} cadastrado.` }
       register = { slug: '', name: '', platforms: ['ios'], channels: 'stable,beta' }
       await load()
-      pickApp(payload.data.slug)
+      window.location.hash = '/apps'
+    } catch {
+      status = { kind: 'error', text: 'Não foi possível confirmar o cadastro. Verifique a lista de apps antes de tentar novamente.' }
     } finally {
       busy = false
     }
@@ -155,11 +216,15 @@
     if (!/^\d+\.\d+\.\d+$/.test(form.version.trim())) {
       local.version = 'Use versão semântica, como 1.2.0.'
     }
+    if (!Number.isSafeInteger(form.minNative) || form.minNative < 0) {
+      local.minNative = 'Informe um número inteiro a partir de zero.'
+    }
     if (file === null) {
       local.file = 'Anexe o bundle .hbc gerado pelo nitro-ui bundle.'
     }
     if (Object.keys(local).length > 0) {
       errors = local
+      await focusInvalid()
       return
     }
 
@@ -198,6 +263,7 @@
       if (!response.ok) {
         errors = fieldErrors(payload)
         status = { kind: 'error', text: payload.message ?? `Erro ${response.status}` }
+        await focusInvalid()
         return
       }
       localStorage.setItem('ota-token', token)
@@ -205,8 +271,9 @@
       form.version = ''
       form.notes = ''
       file = null
-      fileKey += 1
       await load()
+      const release = payload.data
+      window.location.hash = release.id ? `/releases/${release.id}` : '/releases'
     } catch (error) {
       status = { kind: 'error', text: `Erro: ${error instanceof Error ? error.message : String(error)}` }
     } finally {
@@ -214,521 +281,239 @@
     }
   }
 
-  async function remove(id: number, label: string) {
-    if (!confirm(`Remover ${label}? Os clientes voltam para a versão anterior.`)) {
-      return
+  type Screen = 'apps' | 'register' | 'publish' | 'releases' | 'detail' | 'adoption' | 'access' | 'unknown'
+  let screen = $state<Screen>('apps')
+  let releaseId = $state<number | null>(null)
+  let appQuery = $state('')
+  const currentRelease = $derived(releases.find(item => item.id === releaseId))
+  const visibleReleases = $derived(releases.filter(item => !releaseFilter || item.app === releaseFilter))
+  const nav = [
+    { path: '#/apps', label: 'Apps', screens: ['apps', 'register'] },
+    { path: '#/releases', label: 'Histórico', screens: ['releases', 'detail'] },
+    { path: '#/publish', label: 'Publicar', screens: ['publish'] },
+    { path: '#/adoption', label: 'Adoção', screens: ['adoption'] },
+    { path: '#/access', label: 'Acesso', screens: ['access'] },
+  ]
+  const titles: Record<Screen, string> = {
+    apps: 'Apps', register: 'Cadastrar app', publish: 'Publicar release', releases: 'Histórico de releases',
+    detail: 'Detalhes da release', adoption: 'Adoção por versão', access: 'Acesso ao painel',
+    unknown: 'Página não encontrada',
+  }
+  const paths = new Map<string, Screen>([
+    ['/apps', 'apps'], ['/apps/new', 'register'], ['/publish', 'publish'], ['/releases', 'releases'],
+    ['/adoption', 'adoption'], ['/access', 'access'],
+  ])
+
+  async function syncRoute(moveFocus: boolean) {
+    const [path, query] = (window.location.hash.slice(1) || '/apps').split('?')
+    const match = /^\/releases\/(\d+)$/.exec(path)
+    screen = match ? 'detail' : (paths.get(path) ?? 'unknown')
+    releaseId = match ? Number(match[1]) : null
+    appQuery = new URLSearchParams(query).get('app') ?? ''
+    confirming = false
+    if (screen === 'publish' && appQuery && apps.some(app => app.slug === appQuery)) pickApp(appQuery)
+    if (screen === 'adoption' && apps.length > 0) {
+      void loadAdoption(apps.some(app => app.slug === adoptionApp) ? adoptionApp : apps[0].slug)
     }
-    const response = await fetch(`/v1/releases/${id}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
-    })
-    status = response.ok
-      ? { kind: 'ok', text: `${label} removida.` }
-      : { kind: 'error', text: `Falha ao remover (${response.status}).` }
-    if (response.ok) {
-      await load()
+    if (moveFocus) {
+      await tick()
+      heading?.focus({ preventScroll: true })
+      if (screen !== 'releases' && screen !== 'apps') window.scrollTo(0, 0)
     }
   }
 
-  $effect(() => {
+  async function focusInvalid() {
+    await tick()
+    document.querySelector<HTMLElement>('main [aria-invalid="true"]')?.focus()
+  }
+
+  async function saveAccess(event: SubmitEvent) {
+    event.preventDefault()
+    token = accessInput.trim()
+    status = null
+    if (await load()) {
+      localStorage.setItem('ota-token', token)
+      status = { kind: 'ok', text: 'Acesso confirmado.' }
+      window.location.hash = '/apps'
+    }
+  }
+
+  async function remove(release: Release) {
+    busy = true
+    status = null
+    try {
+      const response = await fetch(`/v1/releases/${release.id}`, { method: 'DELETE', headers: authHeaders() })
+      if (!response.ok) {
+        status = { kind: 'error', text: `Falha ao remover (${response.status}).` }
+        return
+      }
+      status = { kind: 'ok', text: `Release ${release.version} removida.` }
+      await load()
+      window.location.hash = '/releases'
+    } catch {
+      status = { kind: 'error', text: 'Não foi possível confirmar a remoção. Atualize o histórico antes de tentar novamente.' }
+    } finally {
+      busy = false
+    }
+  }
+
+  const date = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+  const number = new Intl.NumberFormat('pt-BR')
+
+  onMount(() => {
+    void syncRoute(false)
     void load()
   })
 </script>
 
-<main>
-  <header class="topbar">
-    <div>
-      <div class="micro">pocket ota · control plane</div>
-      <h1>Updates sem build</h1>
-    </div>
-    <div class="stats">
-      <div><span class="micro">apps</span><strong>{loading ? '—' : apps.length}</strong></div>
-      <div><span class="micro">releases</span><strong>{loading ? '—' : releases.length}</strong></div>
-      <div><span class="micro">última</span><strong>{loading || !releases[0] ? '—' : new Date(releases[0].publishedAt).toLocaleDateString('pt-BR')}</strong></div>
-    </div>
+<svelte:window onhashchange={() => void syncRoute(true)} />
+<a class="skip" href="#main-content" onclick={event => { event.preventDefault(); heading?.focus() }}>Pular para o conteúdo</a>
+<header class="shell">
+  <a href="#/apps" class="brand"><span aria-hidden="true">↗</span> Pocket OTA</a>
+  <nav aria-label="Navegação principal">
+    {#each nav as item (item.path)}
+      <a href={item.path} aria-current={item.screens.includes(screen) ? 'page' : undefined}>{item.label}</a>
+    {/each}
+  </nav>
+</header>
+
+<main id="main-content" class:wide={screen === 'apps' || screen === 'releases'}>
+  <header class="page-head">
+    {#if screen === 'register'}<a class="back" href="#/apps">← Apps</a>{/if}
+    {#if screen === 'detail'}<a class="back" href="#/releases">← Histórico de releases</a>{/if}
+    <h1 bind:this={heading} tabindex="-1">{titles[screen]}</h1>
+    {#if screen === 'apps'}<p>Veja quais apps podem receber atualizações OTA.</p>{/if}
+    {#if screen === 'register'}<p>Defina as plataformas e os canais que este app poderá usar.</p>{/if}
+    {#if screen === 'publish'}<p>Envie o bundle de um app. Mudanças nativas exigem um novo build na loja.</p>{/if}
+    {#if screen === 'releases'}<p>Consulte as versões publicadas por app, plataforma e canal.</p>{/if}
+    {#if screen === 'access'}<p>Valide o token usado pelo painel para acessar o servidor.</p>{/if}
   </header>
 
-  <div class="layout">
-    <section class="card" aria-labelledby="apps-title">
-      <div class="head">
-        <h2 id="apps-title">Apps</h2>
-        <span class="micro">{apps.length} cadastrados</span>
+  {#if status}<p class="feedback" role={status.kind === 'error' ? 'alert' : 'status'} data-kind={status.kind}>{status.text}</p>{/if}
+  {#if loadError}
+    <div class="feedback" data-kind="error">
+      <p role="alert">{loadError}</p>
+      <div class="actions">
+        {#if screen !== 'access'}<a href="#/access" class="button secondary">Configurar acesso</a>{/if}
+        <button type="button" class="secondary" disabled={loading} onclick={() => void load()}>Tentar novamente</button>
       </div>
-
-      <ul class="apps" aria-busy={loading}>
-        {#if loading}
-          <li class="skeleton" aria-hidden="true"></li>
-          <li class="skeleton" aria-hidden="true"></li>
-          <li class="skeleton short" aria-hidden="true"></li>
-        {/if}
-        {#each apps as app (app.slug)}
-          <li>
-            <button class="app-row" class:selected={form.app === app.slug} onclick={() => pickApp(app.slug)}>
-              <span class="app-name">{app.name}</span>
-              <span class="app-meta">{app.slug} · {app.platforms.join(' / ')} · {app.channels.join(' / ')}</span>
-            </button>
-          </li>
-        {:else}
-          {#if !loading}
-            <li class="empty">Nenhum app cadastrado. O primeiro cadastro libera a publicação.</li>
-          {/if}
-        {/each}
-      </ul>
-
-      <form class="stack" onsubmit={createApp} novalidate>
-        <h3>Cadastrar app</h3>
-        <label for="app-name">Nome</label>
-        <input id="app-name" bind:value={register.name} placeholder="Roleta de Bar" aria-describedby="app-name-err" />
-        <p class="err" id="app-name-err">{registerErrors.name ?? ''}</p>
-
-        <label for="app-slug">Slug <span class="hint">opcional</span></label>
-        <input id="app-slug" bind:value={register.slug} placeholder="roleta" aria-describedby="app-slug-err" />
-        <p class="err" id="app-slug-err">{registerErrors.slug ?? ''}</p>
-
-        <fieldset>
-          <legend>Plataformas</legend>
-          <label class="check"><input type="checkbox" value="ios" bind:group={register.platforms} /> iOS</label>
-          <label class="check"><input type="checkbox" value="android" bind:group={register.platforms} /> Android</label>
-        </fieldset>
-
-        <label for="app-channels">Canais</label>
-        <input id="app-channels" bind:value={register.channels} placeholder="stable,beta" aria-describedby="app-channels-err" />
-        <p class="err" id="app-channels-err">{registerErrors.channels ?? ''}</p>
-
-        <button type="submit" disabled={busy}>cadastrar app</button>
-      </form>
-    </section>
-
-    <div class="right">
-      <section class="card" aria-labelledby="publish-title">
-        <div class="head">
-          <h2 id="publish-title">Publicar release</h2>
-          <span class="micro">só bytecode: mudança nativa exige build na loja</span>
-        </div>
-        {#if manifestUrl}
-          <div class="manifest-row">
-            <span class="micro">o cliente chama</span>
-            <code class="manifest" title="o cliente chama exatamente esta URL">{manifestUrl}</code>
-          </div>
-        {/if}
-
-        {#if apps.length === 0}
-          <p class="empty">Cadastre um app na coluna ao lado para liberar a publicação.</p>
-        {:else}
-          <form class="grid" onsubmit={publish} novalidate>
-            <div class="field">
-              <label for="rel-app">App</label>
-              <select id="rel-app" bind:value={form.app} onchange={(event) => pickApp(event.currentTarget.value)} aria-describedby="rel-app-err">
-                {#each apps as app (app.slug)}
-                  <option value={app.slug}>{app.name}</option>
-                {/each}
-              </select>
-              <p class="err" id="rel-app-err">{errors.app ?? ''}</p>
-            </div>
-
-            <div class="field">
-              <label for="rel-platform">Plataforma</label>
-              <select id="rel-platform" bind:value={form.platform} aria-describedby="rel-platform-err">
-                {#each platforms as platform (platform)}
-                  <option value={platform}>{platform}</option>
-                {/each}
-              </select>
-              <p class="err" id="rel-platform-err">{errors.platform ?? ''}</p>
-            </div>
-
-            <div class="field">
-              <label for="rel-channel">Canal</label>
-              <select id="rel-channel" bind:value={form.channel} aria-describedby="rel-channel-err">
-                {#each channels as channel (channel)}
-                  <option value={channel}>{channel}</option>
-                {/each}
-              </select>
-              <p class="err" id="rel-channel-err">{errors.channel ?? ''}</p>
-            </div>
-
-            <div class="field">
-              <label for="rel-version">Versão</label>
-              <input id="rel-version" bind:value={form.version} placeholder="1.2.0" aria-describedby="rel-version-err" />
-              <p class="err" id="rel-version-err">{errors.version ?? ''}</p>
-            </div>
-
-            <div class="field">
-              <label for="rel-native">Native mínimo</label>
-              <input id="rel-native" type="number" min="0" bind:value={form.minNative} aria-describedby="rel-native-err" />
-              <p class="err" id="rel-native-err">{errors.minNative ?? ''}</p>
-            </div>
-
-            <div class="field wide">
-              <span class="label" id="rel-file-label">Bundle .hbc</span>
-              <label class="dropzone" for="rel-file" aria-describedby="rel-file-err" class:has-file={file !== null}>
-                {#key fileKey}
-                  <input
-                    id="rel-file"
-                    type="file"
-                    accept=".hbc,.js"
-                    onchange={(event) => (file = event.currentTarget.files?.[0] ?? null)}
-                  />
-                {/key}
-                <span class="dz-icon" aria-hidden="true">↓</span>
-                <span class="dz-text">{file === null ? 'arraste ou escolha o arquivo' : file.name}</span>
-                <span class="dz-meta">{file === null ? 'main.hbc gerado por nitro-ui bundle' : `${Math.round(file.size / 1024)} KB`}</span>
-              </label>
-              <p class="err" id="rel-file-err">{errors.file ?? ''}</p>
-            </div>
-
-            <div class="field wide">
-              <label for="rel-notes">Notas <span class="hint">opcional</span></label>
-              <input id="rel-notes" bind:value={form.notes} placeholder="o que mudou nesta versão" />
-            </div>
-
-            <div class="field wide actions">
-              <label class="check"><input type="checkbox" bind:checked={form.mandatory} /> obrigatória</label>
-              <label class="token" for="rel-token">Token
-                <input id="rel-token" type="password" bind:value={token} />
-              </label>
-              <button type="submit" disabled={busy}>{busy ? 'publicando…' : 'publicar'}</button>
-            </div>
-          </form>
-        {/if}
-
-        <p class="status" role="status" aria-live="polite" data-kind={status?.kind ?? ''}>{status?.text ?? ''}</p>
-      </section>
-
-      <section class="card" aria-labelledby="releases-title">
-        <div class="head">
-          <h2 id="releases-title">Releases</h2>
-          <span class="micro">a mais recente por canal vence o manifesto</span>
-        </div>
-        {#if releases.length === 0}
-          <p class="empty">Nenhuma release ainda. O primeiro bundle publicado abre a lista.</p>
-        {:else}
-          <table>
-            <thead>
-              <tr><th>app</th><th>plat</th><th>canal</th><th>versão</th><th>native</th><th>bytes</th><th>sha256</th><th>publicado</th><th></th></tr>
-            </thead>
-            <tbody>
-              {#each releases as release (release.id)}
-                <tr>
-                  <td>{release.app}</td>
-                  <td>{release.platform}</td>
-                  <td>{release.channel}</td>
-                  <td><strong>{release.version}</strong>{release.mandatory ? ' · obrigatória' : ''}</td>
-                  <td>≥ {release.minNative}</td>
-                  <td>{release.size.toLocaleString('pt-BR')}</td>
-                  <td><a href={release.url} target="_blank" rel="noreferrer" title={release.sha256}>{release.sha256.slice(0, 10)}…</a></td>
-                  <td>{new Date(release.publishedAt).toLocaleString('pt-BR')}</td>
-                  <td><button class="ghost small" onclick={() => remove(release.id, `${release.app} ${release.platform} ${release.version}`)}>remover</button></td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        {/if}
-      </section>
     </div>
-  </div>
-</main>
+  {/if}
 
-<style>
-  main {
-    max-width: 1180px;
-    margin: 0 auto;
-    padding: 32px 24px 64px;
-    display: grid;
-    gap: 20px;
-  }
-  .topbar {
-    display: flex;
-    justify-content: space-between;
-    align-items: end;
-    gap: 24px;
-    flex-wrap: wrap;
-  }
-  h1 {
-    font-size: 34px;
-    margin-top: 4px;
-  }
-  h2 {
-    font-size: 18px;
-  }
-  h3 {
-    font-size: 12px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--ink-soft);
-    margin: 4px 0 0;
-  }
-  .stats {
-    display: flex;
-    gap: 20px;
-  }
-  .stats div {
-    display: grid;
-    gap: 2px;
-  }
-  .stats strong {
-    font-size: 22px;
-    font-variant-numeric: tabular-nums;
-  }
-  .layout {
-    display: grid;
-    grid-template-columns: 320px minmax(0, 1fr);
-    gap: 20px;
-    align-items: start;
-  }
-  .right {
-    display: grid;
-    gap: 20px;
-    min-width: 0;
-  }
-  @media (max-width: 900px) {
-    .layout {
-      grid-template-columns: 1fr;
-    }
-  }
-  .card {
-    display: grid;
-    gap: 14px;
-  }
-  .head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-  .manifest-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-    background: var(--canvas);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 8px 10px;
-  }
-  .skeleton {
-    height: 54px;
-    border-radius: 14px;
-    background: linear-gradient(90deg, #efe7d7 25%, #f6f0e4 37%, #efe7d7 63%);
-    background-size: 400% 100%;
-    animation: shimmer 1.4s ease infinite;
-  }
-  .skeleton.short {
-    width: 60%;
-  }
-  @keyframes shimmer {
-    0% { background-position: 100% 0; }
-    100% { background-position: 0 0; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .skeleton { animation: none; }
-  }
-  .label {
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--ink-soft);
-  }
-  .dropzone {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 14px 16px;
-    border: 1px dashed #cdbfa4;
-    border-radius: 14px;
-    background: var(--canvas);
-    cursor: pointer;
-    min-height: 56px;
-  }
-  .dropzone.has-file {
-    border-style: solid;
-    border-color: #7fbf9a;
-    background: #f1f8f2;
-  }
-  .dropzone input {
-    display: none;
-  }
-  .dz-icon {
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 999px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    font-weight: 700;
-  }
-  .dz-text {
-    font-weight: 600;
-  }
-  .dz-meta {
-    margin-left: auto;
-    font-size: 11px;
-    color: var(--ink-soft);
-  }
-  .manifest {
-    font-size: 11px;
-    color: var(--ink-soft);
-    background: var(--canvas);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 4px 8px;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .apps {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: 6px;
-  }
-  .app-row {
-    all: unset;
-    display: grid;
-    gap: 2px;
-    width: 100%;
-    padding: 10px 12px;
-    border-radius: 14px;
-    border: 1px solid var(--line);
-    background: var(--surface);
-    cursor: pointer;
-  }
-  .app-row:hover {
-    border-color: var(--ink-soft);
-  }
-  .app-row.selected {
-    border-color: var(--primary);
-    background: #fdf0ee;
-  }
-  .app-row:focus-visible,
-  input:focus-visible,
-  select:focus-visible,
-  button:focus-visible,
-  a:focus-visible {
-    outline: 2px solid var(--primary);
-    outline-offset: 2px;
-  }
-  .app-name {
-    font-weight: 700;
-  }
-  .app-meta {
-    font-size: 11px;
-    color: var(--ink-soft);
-  }
-  .stack {
-    display: grid;
-    gap: 4px;
-    padding-top: 12px;
-    border-top: 1px solid var(--line);
-  }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px 14px;
-  }
-  @media (max-width: 700px) {
-    .grid {
-      grid-template-columns: 1fr;
-    }
-  }
-  .field {
-    display: grid;
-    gap: 4px;
-    min-width: 0;
-  }
-  .wide {
-    grid-column: 1 / -1;
-  }
-  label,
-  legend {
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--ink-soft);
-    padding: 0;
-  }
-  .hint {
-    text-transform: none;
-    letter-spacing: 0;
-    font-weight: 400;
-  }
-  fieldset {
-    border: 0;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    gap: 16px;
-  }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    text-transform: none;
-    letter-spacing: 0;
-    font-size: 14px;
-    color: var(--ink);
-    min-height: 44px;
-  }
-  .check input {
-    width: 18px;
-    height: 18px;
-  }
-  button {
-    min-height: 44px;
-  }
-  button.ghost.small {
-    min-height: 32px;
-    padding: 4px 12px;
-    font-size: 12px;
-    color: var(--primary);
-    border-color: #f0c9c3;
-  }
-  .err {
-    margin: 0;
-    min-height: 16px;
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--primary);
-  }
-  .status {
-    margin: 0;
-    min-height: 20px;
-    font-size: 13px;
-    font-weight: 600;
-  }
-  .status[data-kind='error'] {
-    color: var(--primary);
-  }
-  .status[data-kind='ok'] {
-    color: #1f7a4d;
-  }
-  .empty {
-    margin: 0;
-    color: var(--ink-soft);
-    font-size: 13px;
-  }
-  .actions {
-    display: flex;
-    align-items: end;
-    justify-content: space-between;
-    gap: 16px;
-    flex-wrap: wrap;
-  }
-  .token {
-    display: grid;
-    gap: 4px;
-    flex: 1;
-    min-width: 180px;
-    max-width: 260px;
-    text-transform: uppercase;
-  }
-  a {
-    color: var(--primary);
-    font-weight: 600;
-  }
-</style>
+  {#if screen === 'apps'}
+    {#if loading && apps.length === 0}<p role="status">Carregando apps…</p>
+    {:else if !loadError || apps.length > 0}
+      {#if apps.length === 0}
+        <section class="empty"><h2>Nenhum app cadastrado</h2><p>Cadastre o primeiro app para poder publicar uma release.</p><a class="button" href="#/apps/new">Cadastrar app</a></section>
+      {:else}
+        <div class="list-head"><p>{apps.length} {apps.length === 1 ? 'app cadastrado' : 'apps cadastrados'}</p><a class="button" href="#/apps/new">Cadastrar app</a></div>
+        <ul class="records">
+          {#each apps as app (app.slug)}
+            <li class="app-record"><div><h2>{app.name}</h2><code>{app.slug}</code></div><div><span class="caption">Plataformas</span>{app.platforms.map(platform => platform === 'ios' ? 'iOS' : 'Android').join(', ') || '—'}</div><div><span class="caption">Canais</span>{app.channels.join(', ') || '—'}</div><a href={`#/publish?app=${encodeURIComponent(app.slug)}`} aria-label={`Publicar release para ${app.name}`}>Publicar release <span aria-hidden="true">→</span></a></li>
+          {/each}
+        </ul>
+      {/if}
+    {/if}
+  {:else if screen === 'register'}
+    <form class="form" onsubmit={createApp} novalidate>
+      <label for="app-name">Nome</label>
+      <input id="app-name" bind:value={register.name} aria-invalid={Boolean(registerErrors.name)} aria-describedby={registerErrors.name ? 'app-name-err' : undefined}/>
+      {#if registerErrors.name}<p class="field-error" id="app-name-err">{registerErrors.name}</p>{/if}
+      <label for="app-slug">Slug <span class="caption">opcional</span></label>
+      <input id="app-slug" bind:value={register.slug} spellcheck="false" aria-invalid={Boolean(registerErrors.slug)} aria-describedby="app-slug-help" />
+      <p id="app-slug-help" class={registerErrors.slug ? 'field-error' : 'helper'}>{registerErrors.slug ?? 'Se ficar vazio, o painel gera o slug a partir do nome.'}</p>
+      <fieldset><legend>Plataformas</legend><div class="actions">
+        <label class="check"><input type="checkbox" value="ios" bind:group={register.platforms} aria-invalid={Boolean(registerErrors.platforms)} aria-describedby={registerErrors.platforms ? 'platform-err' : undefined}/> iOS</label>
+        <label class="check"><input type="checkbox" value="android" bind:group={register.platforms} aria-invalid={Boolean(registerErrors.platforms)} aria-describedby={registerErrors.platforms ? 'platform-err' : undefined}/> Android</label>
+      </div>{#if registerErrors.platforms}<p class="field-error" id="platform-err">{registerErrors.platforms}</p>{/if}</fieldset>
+      <label for="app-channels">Canais</label>
+      <input id="app-channels" bind:value={register.channels} spellcheck="false" aria-invalid={Boolean(registerErrors.channels)} aria-describedby="channels-help"/>
+      <p id="channels-help" class={registerErrors.channels ? 'field-error' : 'helper'}>{registerErrors.channels ?? 'Separe os canais por vírgulas, por exemplo: stable, beta.'}</p>
+      <div class="actions form-actions"><button disabled={busy || loading || Boolean(loadError)}>{busy ? 'Cadastrando…' : 'Cadastrar app'}</button><a href="#/apps" class="button secondary">Voltar aos apps</a></div>
+    </form>
+  {:else if screen === 'publish'}
+    {#if loading && apps.length === 0}<p role="status">Carregando apps…</p>
+    {:else if apps.length === 0 && !loadError}<section class="empty"><h2>Cadastre um app primeiro</h2><p>A release precisa de um app, uma plataforma e um canal cadastrados.</p><a class="button" href="#/apps/new">Cadastrar app</a></section>
+    {:else if apps.length > 0}
+      <form class="form" onsubmit={publish} novalidate>
+        <div class="fields three">
+          <div class="field"><label for="publish-app">App</label><select id="publish-app" bind:value={form.app} onchange={event => pickApp(event.currentTarget.value)} aria-invalid={Boolean(errors.app)} aria-describedby={errors.app ? 'publish-app-error' : undefined}>{#each apps as app (app.slug)}<option value={app.slug}>{app.name}</option>{/each}</select>{#if errors.app}<span id="publish-app-error" class="field-error">{errors.app}</span>{/if}</div>
+          <div class="field"><label for="publish-platform">Plataforma</label><select id="publish-platform" bind:value={form.platform} aria-invalid={Boolean(errors.platform)} aria-describedby={errors.platform ? 'publish-platform-error' : undefined}>{#each platforms as platform}<option value={platform}>{platform === 'ios' ? 'iOS' : 'Android'}</option>{/each}</select>{#if errors.platform}<span id="publish-platform-error" class="field-error">{errors.platform}</span>{/if}</div>
+          <div class="field"><label for="publish-channel">Canal</label><select id="publish-channel" bind:value={form.channel} aria-invalid={Boolean(errors.channel)} aria-describedby={errors.channel ? 'publish-channel-error' : undefined}>{#each channels as channel}<option value={channel}>{channel}</option>{/each}</select>{#if errors.channel}<span id="publish-channel-error" class="field-error">{errors.channel}</span>{/if}</div>
+        </div>
+        <div class="fields">
+          <div class="field"><label for="publish-version">Versão</label><input id="publish-version" bind:value={form.version} placeholder="1.2.0" spellcheck="false" aria-invalid={Boolean(errors.version)} aria-describedby={errors.version ? 'publish-version-error' : undefined}/>{#if errors.version}<span id="publish-version-error" class="field-error">{errors.version}</span>{/if}</div>
+          <div class="field"><label for="publish-minNative">Build nativo mínimo</label><input id="publish-minNative" type="number" min="0" bind:value={form.minNative} aria-invalid={Boolean(errors.minNative)} aria-describedby={errors.minNative ? 'publish-minNative-error' : undefined}/>{#if errors.minNative}<span id="publish-minNative-error" class="field-error">{errors.minNative}</span>{/if}</div>
+        </div>
+        <label for="bundle">Bundle</label>
+        <input id="bundle" type="file" accept=".hbc,.js" aria-invalid={Boolean(errors.file)} aria-describedby="bundle-help" onchange={event => file = event.currentTarget.files?.[0] ?? null}/>
+        <p id="bundle-help" class={errors.file ? 'field-error' : 'helper'}>{errors.file ?? (file ? `Selecionado: ${file.name}` : 'Escolha o main.hbc gerado pelo nitro-ui bundle.')}</p>
+        <label for="release-notes">Notas <span class="caption">opcional</span></label>
+        <textarea id="release-notes" rows="3" bind:value={form.notes}></textarea>
+        <label class="check"><input type="checkbox" bind:checked={form.mandatory}/> Atualização obrigatória</label>
+        {#if manifestUrl}<details class="manifest"><summary>URL de exemplo do manifesto</summary><code>{manifestUrl}</code></details>{/if}
+        <div class="actions form-actions"><button disabled={busy || loading || Boolean(loadError)}>{busy ? 'Publicando…' : 'Publicar release'}</button></div>
+      </form>
+    {/if}
+  {:else if screen === 'releases'}
+    {#if loading && releases.length === 0}<p role="status">Carregando releases…</p>
+    {:else if !loadError || releases.length > 0}
+      {#if releases.length === 0}<section class="empty"><h2>Nenhuma release publicada</h2><p>As versões publicadas aparecem aqui.</p><a class="button" href="#/publish">Publicar release</a></section>
+      {:else}
+        <div class="list-head"><label class="filter">App <select bind:value={releaseFilter}><option value="">Todos os apps</option>{#each apps as app (app.slug)}<option value={app.slug}>{app.name}</option>{/each}</select></label><a class="button" href="#/publish">Publicar release</a></div>
+        <ul class="records">
+          {#each visibleReleases as release (release.id)}
+            <li class="release-record"><div><h2>{release.app} <span class="version">{release.version}</span></h2><span class="caption">{release.mandatory ? 'Obrigatória' : 'Opcional'}</span></div><div>{release.platform === 'ios' ? 'iOS' : 'Android'} · {release.channel}</div><time datetime={release.publishedAt}>{date.format(new Date(release.publishedAt))}</time><a href={`#/releases/${release.id}`} aria-label={`Ver detalhes de ${release.app} ${release.version} ${release.platform} ${release.channel}`}>Ver detalhes <span aria-hidden="true">→</span></a></li>
+          {:else}<li class="empty">Nenhuma release para este app. <button type="button" class="secondary" onclick={() => releaseFilter = ''}>Limpar filtro</button></li>{/each}
+        </ul>
+      {/if}
+    {/if}
+  {:else if screen === 'detail'}
+    {#if currentRelease}
+      <section class="record-detail"><h2>{currentRelease.app} <span class="version">{currentRelease.version}</span></h2>
+        <dl><div><dt>Plataforma</dt><dd>{currentRelease.platform === 'ios' ? 'iOS' : 'Android'}</dd></div><div><dt>Canal</dt><dd>{currentRelease.channel}</dd></div><div><dt>Publicada em</dt><dd>{date.format(new Date(currentRelease.publishedAt))}</dd></div><div><dt>Build nativo mínimo</dt><dd>{currentRelease.minNative}</dd></div><div><dt>Tamanho</dt><dd>{number.format(currentRelease.size)} bytes</dd></div><div><dt>Atualização</dt><dd>{currentRelease.mandatory ? 'Obrigatória' : 'Opcional'}</dd></div></dl>
+        <h3>Notas</h3><p class="notes">{currentRelease.notes || 'Sem notas.'}</p>
+        <h3>SHA-256 do bundle</h3><code>{currentRelease.sha256}</code><p><a href={currentRelease.url} target="_blank" rel="noreferrer">Abrir bundle (nova aba)</a></p>
+      </section>
+      <section class="danger" aria-labelledby="remove-title"><h2 id="remove-title">Remover release</h2>
+        <p>O manifesto deixará de oferecer esta versão. Se existir uma versão anterior compatível, ela poderá voltar a ser oferecida.</p>
+        {#if confirming}
+          <p><strong>Confirma remover {currentRelease.app} {currentRelease.version} ({currentRelease.platform} / {currentRelease.channel})?</strong></p>
+          <div class="actions"><button class="secondary" bind:this={confirmButton} disabled={busy} onclick={async () => { confirming = false; await tick(); removeTrigger?.focus() }}>Cancelar</button><button disabled={busy || loading || Boolean(loadError)} onclick={() => { if (currentRelease) void remove(currentRelease) }}>{busy ? 'Removendo…' : 'Confirmar remoção'}</button></div>
+        {:else}<button class="secondary danger-button" bind:this={removeTrigger} disabled={busy || Boolean(loadError)} onclick={async () => { confirming = true; await tick(); confirmButton?.focus() }}>Remover release</button>{/if}
+      </section>
+    {:else if loading}<p role="status">Carregando release…</p>
+    {:else if !loadError}<p>Esta release não foi encontrada. <a href="#/releases">Voltar ao histórico</a></p>{/if}
+  {:else if screen === 'adoption'}
+    {#if apps.length === 0}
+      <section class="empty"><h2>Nenhum app cadastrado</h2><p>Cadastre um app para ver os lançamentos por versão.</p><a class="button" href="#/apps/new">Cadastrar app</a></section>
+    {:else}
+      <div class="list-head">
+        <label class="filter">App
+          <select value={adoptionApp} onchange={(event) => void loadAdoption(event.currentTarget.value)}>
+            {#each apps as app (app.slug)}<option value={app.slug}>{app.name}</option>{/each}
+          </select>
+        </label>
+        {#if adoption}<p>{number.format(adoption.launches)} lançamentos</p>{/if}
+      </div>
+      {#if adoptionError}<p class="err" role="alert">{adoptionError}</p>{/if}
+      {#if adoption && adoption.versions.length === 0}
+        <section class="empty"><h2>Sem lançamentos ainda</h2><p>O app reporta um lançamento a cada abertura; os números aparecem aqui.</p></section>
+      {:else if adoption}
+        <ul class="records">
+          {#each adoption.versions as row (`${row.platform}-${row.version}`)}
+            <li class="release-record">
+              <div><h2><span class="version">{row.version}</span></h2><span class="caption">{row.platform === 'ios' ? 'iOS' : 'Android'}</span></div>
+              <div>{number.format(row.hits)} {row.hits === 1 ? 'lançamento' : 'lançamentos'}</div>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    {/if}
+  {:else if screen === 'access'}
+    <form class="form" onsubmit={saveAccess}>
+      <label for="access-token">Token de acesso</label><input id="access-token" type="password" autocomplete="off" spellcheck="false" required bind:value={accessInput} />
+      <div class="actions form-actions"><button disabled={loading || busy}>{loading ? 'Validando…' : 'Validar acesso'}</button></div>
+    </form>
+  {:else}<p><a href="#/apps">Voltar aos apps</a></p>{/if}
+</main>

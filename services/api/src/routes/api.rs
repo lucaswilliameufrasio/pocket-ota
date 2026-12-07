@@ -1,6 +1,6 @@
 use laravel::prelude::*;
 
-use crate::http::handlers::{apps, manifest, releases};
+use crate::http::handlers::{adoption, apps, manifest, releases};
 use crate::http::middleware::require_admin;
 
 pub fn routes(route: &mut Router) {
@@ -8,10 +8,16 @@ pub fn routes(route: &mut Router) {
     route.get("/apps/{app}/manifest/{platform}", manifest::show);
     route.get("/signing-key", manifest::signing_key);
 
+    // Devices report a launch so the operator can see adoption. No identifier
+    // travels: the server only counts app/platform/version/native per day.
+    route.post("/apps/{app}/telemetry", adoption::track);
+
     // Operator surface.
     route.middleware(require_admin).group(|route| {
         route.get("/apps", apps::index);
         route.post("/apps", apps::store);
+
+        route.get("/apps/{app}/adoption", adoption::show);
 
         route.get("/releases", releases::index);
         route.post("/releases", releases::store);
