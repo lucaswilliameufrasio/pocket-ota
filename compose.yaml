@@ -26,6 +26,9 @@ services:
       AWS_DEFAULT_REGION: us-east-1
       BUCKET: pocket-ota
       PORT: "8090"
+      # Same secret the API accepts: uploads, listings and deletes are admin
+      # operations, while GET /artifacts/{sha256} stays public for devices.
+      ARTIFACTS_TOKEN: dev-admin-token
       RUST_LOG: artifactd=info
     ports:
       - "8090:8090"
@@ -49,6 +52,9 @@ services:
       # The SQLite file must survive image rebuilds, otherwise every deploy
       # silently wipes the release history.
       - api-db:/app/database
+      # Bind the source in development: without it every controller edit means
+      # `docker compose build`, and the container silently runs stale code.
+      - ./services/api:/app
     command: >
       sh -c "touch database/database.sqlite
       && php artisan migrate --force

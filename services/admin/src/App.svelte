@@ -168,7 +168,11 @@
     try {
       const data = new FormData()
       data.append('file', file as File)
-      const uploaded = await fetch('/artifacts', { method: 'POST', body: data })
+      const uploaded = await fetch('/artifacts', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token.trim()}` },
+        body: data,
+      })
       if (!uploaded.ok) {
         throw new Error(`artifactd respondeu ${uploaded.status}`)
       }
