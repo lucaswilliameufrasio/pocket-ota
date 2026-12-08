@@ -1,12 +1,16 @@
 # Autenticação do painel
 
+> **Muira é opcional.** O mecanismo atual é o token único e ele continua funcionando; nenhum código,
+> endpoint ou variável de ambiente depende de OIDC. Este documento só registra a opção para quando
+> você quiser identidade por operador, e o que ela exigiria.
+
 ## Hoje
 
 A superfície de operador aceita um **token único** (`OTA_ADMIN_TOKEN`), comparado em tempo
 constante. Todo mundo que tem o token é a mesma pessoa: o `OTA_OPERATOR` gravado em `createdBy` e
 `publishedBy` é um rótulo, não uma identidade. Para um operador só isso é aceitável; para dois, não.
 
-## Alvo
+## Opção: Muira (não obrigatória)
 
 [Muira](https://auth.lucaswilliameufrasio.com), o OIDC do próprio parque. O contrato relevante:
 
@@ -19,7 +23,7 @@ constante. Todo mundo que tem o token é a mesma pessoa: o `OTA_OPERATOR` gravad
 - endpoints só os do discovery (`/.well-known/openid-configuration`, `/oauth/jwks.json`,
   `/oauth/token`, `/oauth/revoke`).
 
-## Decisão pendente (precisa do dono)
+## Se e quando adotar (decisão sua)
 
 O painel é uma SPA Svelte servida estática. Para usar Muira há dois caminhos:
 
