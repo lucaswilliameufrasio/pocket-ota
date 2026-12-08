@@ -53,6 +53,14 @@ services:
       # that pins a key, so deploying without one must fail loudly.
       OTA_SIGNING_KEY: ${OTA_SIGNING_KEY:?set OTA_SIGNING_KEY in .env}
       OTA_SIGNING_KEY_ID: k1
+      # Login do painel. Allowlist vazia desliga magic link e social.
+      ADMIN_URL: ${ADMIN_URL:-http://localhost:5173}
+      APP_URL: http://localhost:8080
+      AUTH_ALLOWED_EMAILS: ${AUTH_ALLOWED_EMAILS:-}
+      AUTH_MAGIC_ENABLED: ${AUTH_MAGIC_ENABLED:-false}
+      AUTH_SESSION_MINUTES: "720"
+      AUTH_MAGIC_MINUTES: "15"
+      MAIL_MAILER: ${MAIL_MAILER:-log}
     ports:
       - "8080:8000"
     volumes:

@@ -38,7 +38,18 @@ URIs exatas de dev e produção, e guardar o `client_secret` só no servidor. Se
 existe token para validar — por isso a implementação não foi feita ainda: seria código morto e sem
 teste de ponta a ponta.
 
-## O que já está pronto para receber
+## Implementado
+
+- sessão opaca de 12 h (hash no SQLite), aceita no lugar do token estático;
+- **magic link** próprio: token de uso único (15 min), só para e-mail na allowlist, enviado pelo
+  transporte configurado;
+- **Google/GitHub** pelo login social do framework, com e-mail verificado + allowlist;
+- **Muira** OIDC: authorization code + PKCE, state/nonce na sessão, id_token RS256 validado por
+  JWKS (chave `AKP` ignorada), allowlist.
+- `GET /v1/auth/options` diz ao painel o que mostrar; sem configuração, o botão não aparece.
+
+Testes: magic link (pedido, uso único, replay, expiração), sessão (autoriza, expira, logout),
+social com `social::fake` (permitido, estranho, e-mail não verificado).
 
 - a `api` aceita `OTA_ADMIN_TOKEN` **ou** um validador OIDC, sem mudar os handlers: o middleware
   `require_admin` é o único ponto que decide;

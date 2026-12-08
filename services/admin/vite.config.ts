@@ -9,6 +9,7 @@ export default defineConfig({
     proxy: {
       '/v1': 'http://localhost:8080',
       '/artifacts': 'http://localhost:8090',
+      '/auth': 'http://localhost:8080',
     },
   },
 })

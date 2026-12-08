@@ -2,6 +2,7 @@ use laravel::config::Section;
 use laravel::http::{Next, Request, Response, middleware};
 
 use crate::config::ota::Ota;
+use crate::support::auth;
 
 /// Operator surface: every write and every listing requires the token.
 ///
@@ -15,9 +16,12 @@ pub async fn require_admin(
 ) -> laravel::Result<Response> {
     let presented = request.bearer_token().unwrap_or("");
 
-    // Fail closed: an instance without a token would accept anonymous writes.
-    if ota.admin_token.is_empty() || !constant_time_eq(presented.as_bytes(), ota.admin_token.as_bytes())
-    {
+    // The static token stays for CI and local scripts. A human session is the
+    // bearer token issued by the login flows, stored hashed in the database.
+    let static_ok = !ota.admin_token.is_empty()
+        && constant_time_eq(presented.as_bytes(), ota.admin_token.as_bytes());
+
+    if !static_ok && auth::resolve_session(presented).await?.is_none() {
         return Err(laravel::abort_with(401, "invalid bearer token"));
     }
 

@@ -1,6 +1,6 @@
 use laravel::prelude::*;
 
-use crate::http::handlers::{adoption, apps, manifest, releases};
+use crate::http::handlers::{adoption, apps, auth, manifest, releases};
 use crate::http::middleware::require_admin;
 
 pub fn routes(route: &mut Router) {
@@ -12,10 +12,19 @@ pub fn routes(route: &mut Router) {
     // travels: the server only counts app/platform/version/native per day.
     route.post("/apps/{app}/telemetry", adoption::track);
 
+    // Login surface. The options are public because the panel needs to know
+    // which buttons to show before anyone is signed in.
+    route.get("/auth/options", auth::options);
+    route.post("/auth/magic", auth::request_magic);
+    route.get("/auth/magic/{token}", auth::consume_magic);
+
     // Operator surface.
     route.middleware(require_admin).group(|route| {
         route.get("/apps", apps::index);
         route.post("/apps", apps::store);
+
+        route.get("/auth/me", auth::me);
+        route.post("/auth/logout", auth::logout);
 
         route.get("/apps/{app}/adoption", adoption::show);
 

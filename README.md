@@ -121,6 +121,29 @@ printf 'OTA_ARTIFACTS_BASE=http://192.168.0.10:8090\n' > .env
 docker compose up -d api
 ```
 
+## Acesso ao painel
+
+Três formas de entrar, cada uma só aparece quando está configurada:
+
+| Opção | Como habilitar | O que confere |
+|---|---|---|
+| **Muira** (OIDC) | `MUIRA_ISSUER`, `MUIRA_CLIENT_ID`, `MUIRA_CLIENT_SECRET` | id_token RS256 (JWKS, ignora chave `AKP`), nonce e allowlist |
+| **Google / GitHub** | `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` ou `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET` | e-mail verificado pelo provedor + allowlist |
+| **Magic link** | `AUTH_MAGIC_ENABLED=true` e um transporte de e-mail (`MAIL_MAILER`) | link de uso único, 15 min, allowlist |
+
+Todas dependem de `AUTH_ALLOWED_EMAILS` (lista separada por vírgula). **Allowlist vazia desliga** o
+magic link e o login social: painel aberto é pior que painel fechado. O login cria uma sessão
+opaca (hash no banco, 12 h), e o `Authorization: Bearer` do painel aceita essa sessão ou o
+`OTA_ADMIN_TOKEN` estático (CI e scripts).
+
+```http
+GET  /v1/auth/options        → { token, magic, social: [...], muira }
+POST /v1/auth/magic          { email }        → 204 sempre (não revela se o e-mail existe)
+GET  /v1/auth/magic/{token}                   → 302 para o painel com a sessão
+GET  /v1/auth/me                             → identidade da sessão
+POST /v1/auth/logout                         → revoga a sessão
+```
+
 ## Produção
 
 - **CDN**: aponte `OTA_ARTIFACTS_BASE` para o host do CDN. O `artifactd` já responde

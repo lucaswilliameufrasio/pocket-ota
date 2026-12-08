@@ -13,6 +13,7 @@ pub fn configure() -> ApplicationBuilder {
         .with_schema(laravel::db::schema!("database/schema"))
         .with_routing(|routing, _| {
             routing
+                .web(routes::web::routes)
                 .api(routes::api::routes)
                 .api_prefix("/v1")
                 .health("/up");

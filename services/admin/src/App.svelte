@@ -29,6 +29,13 @@
     versions: { platform: string; version: string; hits: number }[]
   }
 
+  type AuthOptions = {
+    token: boolean
+    magic: boolean
+    social: string[]
+    muira: boolean
+  }
+
   const initialToken = localStorage.getItem('ota-token') ?? 'dev-admin-token'
   let token = $state(initialToken)
   let apps = $state<AppEntry[]>([])
@@ -41,6 +48,10 @@
   let accessInput = $state(initialToken)
   let heading = $state<HTMLHeadingElement>()
   let releaseFilter = $state('')
+  let authOptions = $state<AuthOptions | null>(null)
+  let identity = $state<{ mode: string; email?: string | null; provider?: string | null } | null>(null)
+  let magicEmail = $state('')
+  let magicSent = $state(false)
   let adoption = $state<Adoption | null>(null)
   let adoptionApp = $state('')
   let adoptionError = $state<string | null>(null)
@@ -86,6 +97,43 @@
     }
     if (!app.channels.includes(form.channel)) {
       form.channel = app.channels[0]
+    }
+  }
+
+  async function loadAuth() {
+    try {
+      const options = await fetch('/v1/auth/options')
+      if (options.ok) authOptions = await options.json()
+    } catch {
+      authOptions = null
+    }
+
+    if (token.trim() === '') {
+      identity = null
+      return
+    }
+
+    try {
+      const me = await fetch('/v1/auth/me', { headers: authHeaders() })
+      identity = me.ok ? await me.json() : null
+    } catch {
+      identity = null
+    }
+  }
+
+  async function requestMagic(event: SubmitEvent) {
+    event.preventDefault()
+    magicSent = false
+    try {
+      const response = await fetch('/v1/auth/magic', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: magicEmail }),
+      })
+      magicSent = response.ok
+      if (!response.ok) status = { kind: 'error', text: 'Não foi possível pedir o link.' }
+    } catch {
+      status = { kind: 'error', text: 'Não foi possível pedir o link.' }
     }
   }
 
@@ -312,6 +360,32 @@
     releaseId = match ? Number(match[1]) : null
     appQuery = new URLSearchParams(query).get('app') ?? ''
     confirming = false
+
+    const params = new URLSearchParams(query)
+    const incoming = params.get('token')
+    if (screen === 'access' && incoming) {
+      token = incoming
+      accessInput = incoming
+      localStorage.setItem('ota-token', incoming)
+      status = { kind: 'ok', text: 'Acesso confirmado.' }
+      window.history.replaceState(null, '', '#/acesso')
+      void load()
+      void loadAuth()
+    }
+    const erro = params.get('erro')
+    if (screen === 'access' && erro) {
+      status = {
+        kind: 'error',
+        text:
+          erro === 'link'
+            ? 'Link inválido ou expirado. Peça outro.'
+            : erro === 'email'
+              ? 'O provedor não confirmou seu e-mail.'
+              : 'Não foi possível entrar. Tente de novo.',
+      }
+      window.history.replaceState(null, '', '#/acesso')
+    }
+
     if (screen === 'publish' && appQuery && apps.some(app => app.slug === appQuery)) pickApp(appQuery)
     if (screen === 'adoption' && apps.length > 0) {
       void loadAdoption(apps.some(app => app.slug === adoptionApp) ? adoptionApp : apps[0].slug)
@@ -335,6 +409,7 @@
     if (await load()) {
       localStorage.setItem('ota-token', token)
       status = { kind: 'ok', text: 'Acesso confirmado.' }
+      void loadAuth()
       window.location.hash = '/apps'
     }
   }
@@ -364,6 +439,7 @@
   onMount(() => {
     void syncRoute(false)
     void load()
+    void loadAuth()
   })
 </script>
 
@@ -387,7 +463,7 @@
     {#if screen === 'register'}<p>Defina as plataformas e os canais que este app poderá usar.</p>{/if}
     {#if screen === 'publish'}<p>Envie o bundle de um app. Mudanças nativas exigem um novo build na loja.</p>{/if}
     {#if screen === 'releases'}<p>Consulte as versões publicadas por app, plataforma e canal.</p>{/if}
-    {#if screen === 'access'}<p>Valide o token usado pelo painel para acessar o servidor.</p>{/if}
+    {#if screen === 'access'}<p>Entre com uma das opções habilitadas, ou use um token de serviço.</p>{/if}
   </header>
 
   {#if status}<p class="feedback" role={status.kind === 'error' ? 'alert' : 'status'} data-kind={status.kind}>{status.text}</p>{/if}
@@ -512,9 +588,36 @@
       {/if}
     {/if}
   {:else if screen === 'access'}
-    <form class="form" onsubmit={saveAccess}>
-      <label for="access-token">Token de acesso</label><input id="access-token" type="password" autocomplete="off" spellcheck="false" required bind:value={accessInput} />
-      <div class="actions form-actions"><button disabled={loading || busy}>{loading ? 'Validando…' : 'Validar acesso'}</button></div>
-    </form>
+    {#if identity?.mode === 'session'}
+      <section class="empty"><h2>Acesso ativo</h2><p>Você está como <strong>{identity.email}</strong> ({identity.provider}).</p><a class="button" href="#/apps">Ir para os apps</a></section>
+    {:else}
+      <section class="form">
+        <h2>Entrar</h2>
+        {#if authOptions?.muira}
+          <a class="button" href="/auth/muira/redirect">Entrar com Muira</a>
+        {/if}
+        {#each authOptions?.social ?? [] as provider (provider)}
+          <a class="button" href={`/auth/${provider}/redirect`}>Continuar com {provider === 'google' ? 'Google' : 'GitHub'}</a>
+        {/each}
+        {#if authOptions?.magic}
+          <form onsubmit={requestMagic}>
+            <label for="magic-email">Link por e-mail</label>
+            <input id="magic-email" type="email" autocomplete="email" required bind:value={magicEmail} />
+            <div class="actions form-actions"><button disabled={busy}>Enviar link</button></div>
+          </form>
+          {#if magicSent}<p role="status">Se o e-mail estiver autorizado, o link chega em instantes.</p>{/if}
+        {/if}
+        {#if authOptions && !authOptions.muira && (authOptions.social?.length ?? 0) === 0 && !authOptions.magic}
+          <p>Nenhum login configurado. Use um token de serviço.</p>
+        {/if}
+      </section>
+    {/if}
+    <details>
+      <summary>Usar um token de serviço</summary>
+      <form class="form" onsubmit={saveAccess}>
+        <label for="access-token">Token de acesso</label><input id="access-token" type="password" autocomplete="off" spellcheck="false" required bind:value={accessInput} />
+        <div class="actions form-actions"><button disabled={loading || busy}>{loading ? 'Validando…' : 'Validar acesso'}</button></div>
+      </form>
+    </details>
   {:else}<p><a href="#/apps">Voltar aos apps</a></p>{/if}
 </main>
