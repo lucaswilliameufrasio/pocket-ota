@@ -55,6 +55,7 @@
   let adoption = $state<Adoption | null>(null)
   let adoptionApp = $state('')
   let adoptionError = $state<string | null>(null)
+  let adoptionRequest = 0
   let confirming = $state(false)
   let confirmButton = $state<HTMLButtonElement>()
   let removeTrigger = $state<HTMLButtonElement>()
@@ -138,19 +139,22 @@
   }
 
   async function loadAdoption(slug: string) {
+    const request = ++adoptionRequest
     adoptionApp = slug
     adoption = null
     adoptionError = null
     if (slug === '') return
     try {
       const response = await fetch(`/v1/apps/${encodeURIComponent(slug)}/adoption`, { headers: authHeaders() })
+      const data = response.ok ? (await response.json()).data : null
+      if (request !== adoptionRequest) return
       if (!response.ok) {
         adoptionError = `Falha ao carregar a adoção (${response.status}).`
         return
       }
-      adoption = (await response.json()).data
+      adoption = data
     } catch {
-      adoptionError = 'Não foi possível conectar ao servidor.'
+      if (request === adoptionRequest) adoptionError = 'Não foi possível conectar ao servidor.'
     }
   }
 
