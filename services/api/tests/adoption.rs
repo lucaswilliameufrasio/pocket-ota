@@ -1,4 +1,5 @@
 use app::models::{AppEntry, Release, StringList};
+use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::json;
@@ -29,6 +30,15 @@ async fn seed_app() -> laravel::Result<()> {
             published_at: laravel::now(),
         })
         .await?;
+        db::table("published_versions")
+            .insert_or_ignore(db::values! {
+                app: "roleta",
+                platform: "ios",
+                version: version,
+                created_at: laravel::now().timestamp(),
+                updated_at: laravel::now().timestamp()
+            })
+            .await?;
     }
 
     Ok(())
@@ -120,6 +130,26 @@ async fn malformed_telemetry_is_rejected_without_writing(app: Application) -> la
         .assert_status(422);
 
     app.assert_database_count("adoptions", 0).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn telemetry_keeps_counting_after_a_release_is_rolled_back(app: Application) -> laravel::Result<()> {
+    seed_app().await?;
+    let release = Release::query()
+        .filter(Release::version.eq("1.7.0"))
+        .first()
+        .await?
+        .expect("seeded release");
+    release.delete().await?;
+
+    app.post("/v1/apps/roleta/telemetry")
+        .json(ping("1.7.0"))
+        .await
+        .assert_no_content();
+
+    app.assert_database_count("adoptions", 1).await;
 
     Ok(())
 }

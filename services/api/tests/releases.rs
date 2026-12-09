@@ -151,13 +151,16 @@ async fn publishing_republishing_and_removing_a_release_moves_the_manifest(app: 
         .await
         .assert_created();
     app.assert_database_count("releases", 1).await;
+    app.assert_database_count("published_versions", 1).await;
 
     app.delete(format!("/v1/releases/{id}"))
         .token(TOKEN)
         .await
         .assert_ok();
 
-    // Deleting the release is the rollback: the manifest stops offering it.
+    // Deleting the release is the rollback: the manifest stops offering it, but
+    // the version stays recorded so devices still running it keep reporting.
+    app.assert_database_count("published_versions", 1).await;
     app.get("/v1/apps/roleta/manifest/ios?channel=stable&native=7&version=1.1.0")
         .await
         .assert_no_content();

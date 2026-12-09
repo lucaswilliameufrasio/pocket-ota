@@ -3,7 +3,7 @@ use laravel::http::NoContent;
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::models::{AppEntry, Release};
+use crate::models::AppEntry;
 
 #[laravel::input]
 #[validate(anyone)]
@@ -32,10 +32,10 @@ pub async fn track(Params(app): Params<String>, Valid(ping): Valid<AdoptionPing>
     if !entry.platforms.has(&ping.platform) {
         return Ok(NoContent.into_response());
     }
-    let published = Release::query()
-        .filter(Release::app.eq(&app))
-        .filter(Release::platform.eq(&ping.platform))
-        .filter(Release::version.eq(&ping.version))
+    let published = db::table("published_versions")
+        .filter(col("app").eq(app.clone()))
+        .filter(col("platform").eq(ping.platform.clone()))
+        .filter(col("version").eq(ping.version.clone()))
         .exists()
         .await?;
     if !published {
@@ -53,8 +53,8 @@ pub async fn track(Params(app): Params<String>, Valid(ping): Valid<AdoptionPing>
                 native: ping.native,
                 day: day,
                 hits: 1,
-                created_at: laravel::now().timestamp(),
-                updated_at: laravel::now().timestamp()
+                created_at: laravel::now(),
+                updated_at: laravel::now()
             },
             ["app", "platform", "version", "native", "day"],
             db::values! {
@@ -71,7 +71,11 @@ pub async fn track(Params(app): Params<String>, Valid(ping): Valid<AdoptionPing>
 pub async fn show(Params(app): Params<String>) -> laravel::Result<Json<serde_json::Value>> {
     let rows: Vec<(String, String, i64)> = db::table("adoptions")
         .filter(col("app").eq(app.clone()))
-        .select((col("platform"), col("version"), col("hits").sum().alias("hits")))
+        .select((
+            col("platform"),
+            col("version"),
+            db::raw!("cast(sum(hits) as bigint)").alias("hits"),
+        ))
         .group_by(["platform", "version"])
         .order_by(col("platform"))
         .order_by(col("version"))

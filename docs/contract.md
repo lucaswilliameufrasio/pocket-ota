@@ -124,8 +124,9 @@ Content-Type: application/json
 ```
 
 App, plataforma ou versão não publicada também respondem `204`: telemetria é *fire-and-forget*, e um
-`404` só ensinaria a quem sonda quais slugs existem. A versão precisa ser uma release já publicada
-para aquele app e plataforma, com três segmentos numéricos de até 10 dígitos; `native` vai até
+`404` só ensinaria a quem sonda quais slugs existem. A versão precisa constar no histórico de
+publicações daquele app e plataforma — mantido mesmo depois de um rollback, para que aparelhos
+que ficaram na versão removida continuem contando, com três segmentos numéricos de até 10 dígitos; `native` vai até
 `2147483647`, a faixa da coluna. Payloads fora disso respondem `422` e não gravam nada.
 
 Leitura (admin), agregada por plataforma/versão:

@@ -1,4 +1,5 @@
 use laravel::config::Section;
+use laravel::db;
 use laravel::http::Created;
 use laravel::http::client;
 use laravel::model::{create, update};
@@ -130,46 +131,61 @@ pub async fn store(
         .with_status(422));
     }
 
-    let existing = Release::query()
-        .filter(Release::app.eq(&form.app))
-        .filter(Release::platform.eq(&form.platform))
-        .filter(Release::channel.eq(&channel))
-        .filter(Release::version.eq(&form.version))
-        .first()
-        .await?;
+    let release = db::transaction(async |_tx| {
+        let existing = Release::query()
+            .filter(Release::app.eq(&form.app))
+            .filter(Release::platform.eq(&form.platform))
+            .filter(Release::channel.eq(&channel))
+            .filter(Release::version.eq(&form.version))
+            .first()
+            .await?;
 
-    let release = match existing {
-        Some(mut release) => {
-            update!(release {
-                min_native: form.min_native.unwrap_or(0),
-                sha256: form.sha256,
-                size: form.size,
-                notes: form.notes,
-                published_by: Some(ota.operator.clone()),
-                mandatory: form.mandatory.unwrap_or(false),
-                published_at: laravel::now(),
+        let release = match existing {
+            Some(mut release) => {
+                update!(release {
+                    min_native: form.min_native.unwrap_or(0),
+                    sha256: form.sha256,
+                    size: form.size,
+                    notes: form.notes,
+                    published_by: Some(ota.operator.clone()),
+                    mandatory: form.mandatory.unwrap_or(false),
+                    published_at: laravel::now(),
+                })
+                .await?;
+
+                release
+            }
+            None => {
+                create!(Release {
+                    app: form.app,
+                    platform: form.platform,
+                    channel,
+                    version: form.version,
+                    min_native: form.min_native.unwrap_or(0),
+                    sha256: form.sha256,
+                    size: form.size,
+                    mandatory: form.mandatory.unwrap_or(false),
+                    notes: form.notes,
+                    published_by: Some(ota.operator.clone()),
+                    published_at: laravel::now(),
+                })
+                .await?
+            }
+        };
+
+        db::table("published_versions")
+            .insert_or_ignore(db::values! {
+                app: release.app.clone(),
+                platform: release.platform.clone(),
+                version: release.version.clone(),
+                created_at: laravel::now(),
+                updated_at: laravel::now()
             })
             .await?;
 
-            release
-        }
-        None => {
-            create!(Release {
-                app: form.app,
-                platform: form.platform,
-                channel,
-                version: form.version,
-                min_native: form.min_native.unwrap_or(0),
-                sha256: form.sha256,
-                size: form.size,
-                mandatory: form.mandatory.unwrap_or(false),
-                notes: form.notes,
-                published_by: Some(ota.operator.clone()),
-                published_at: laravel::now(),
-            })
-            .await?
-        }
-    };
+        Ok(release)
+    })
+    .await?;
 
     Ok(Created(json!({ "data": release.present(&ota.artifacts_base) })).into_response())
 }
