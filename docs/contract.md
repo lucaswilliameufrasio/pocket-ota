@@ -123,8 +123,10 @@ Content-Type: application/json
 → 204
 ```
 
-App ou plataforma desconhecidos também respondem `204`: telemetria é *fire-and-forget*, e um `404`
-só ensinaria a quem sonda quais slugs existem.
+App, plataforma ou versão não publicada também respondem `204`: telemetria é *fire-and-forget*, e um
+`404` só ensinaria a quem sonda quais slugs existem. A versão precisa ser uma release já publicada
+para aquele app e plataforma, com três segmentos numéricos de até 10 dígitos; `native` vai até
+`2147483647`, a faixa da coluna. Payloads fora disso respondem `422` e não gravam nada.
 
 Leitura (admin), agregada por plataforma/versão:
 
