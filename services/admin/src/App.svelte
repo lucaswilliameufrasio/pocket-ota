@@ -46,6 +46,7 @@
   let file = $state<File | null>(null)
   let loadError = $state<string | null>(null)
   let accessInput = $state(initialToken)
+  let accessError = $state<string | null>(null)
   let heading = $state<HTMLHeadingElement>()
   let releaseFilter = $state('')
   let authOptions = $state<AuthOptions | null>(null)
@@ -425,11 +426,14 @@
     event.preventDefault()
     token = accessInput.trim()
     status = null
+    accessError = null
     if (await load()) {
       localStorage.setItem('ota-token', token)
       status = { kind: 'ok', text: 'Acesso confirmado.' }
       void loadAuth()
       window.location.hash = '/apps'
+    } else {
+      accessError = loadError ?? 'Não foi possível validar o token. Tente novamente.'
     }
   }
 
@@ -642,7 +646,8 @@
     <details>
       <summary>Usar um token de serviço</summary>
       <form class="form" onsubmit={saveAccess}>
-        <label for="access-token">Token de acesso</label><input id="access-token" type="password" autocomplete="off" spellcheck="false" required bind:value={accessInput} />
+        <label for="access-token">Token de acesso</label><input id="access-token" type="password" autocomplete="off" spellcheck="false" required bind:value={accessInput} aria-invalid={Boolean(accessError)} aria-describedby={accessError ? 'access-error' : undefined}/>
+        {#if accessError}<p class="field-error" id="access-error" role="alert">{accessError}</p>{/if}
         <div class="actions form-actions"><button disabled={loading || busy}>{loading ? 'Validando…' : 'Validar acesso'}</button></div>
       </form>
     </details>
