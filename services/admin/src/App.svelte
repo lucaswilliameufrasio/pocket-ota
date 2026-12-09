@@ -49,6 +49,9 @@
   let heading = $state<HTMLHeadingElement>()
   let releaseFilter = $state('')
   let authOptions = $state<AuthOptions | null>(null)
+  let authLoading = $state(true)
+  let authError = $state(false)
+  let loadedOnce = $state(false)
   let identity = $state<{ mode: string; email?: string | null; provider?: string | null } | null>(null)
   let magicEmail = $state('')
   let magicSent = $state(false)
@@ -102,11 +105,21 @@
   }
 
   async function loadAuth() {
+    authLoading = true
+    authError = false
     try {
       const options = await fetch('/v1/auth/options')
-      if (options.ok) authOptions = await options.json()
+      if (!options.ok) {
+        authOptions = null
+        authError = true
+      } else {
+        authOptions = await options.json()
+      }
     } catch {
       authOptions = null
+      authError = true
+    } finally {
+      authLoading = false
     }
 
     if (token.trim() === '') {
@@ -187,6 +200,7 @@
       return false
     } finally {
       loading = false
+      loadedOnce = true
     }
   }
 
@@ -390,6 +404,7 @@
       window.history.replaceState(null, '', '#/acesso')
     }
 
+    if (screen !== 'access' && !loadedOnce && !loading) void load()
     if (screen === 'publish' && appQuery && apps.some(app => app.slug === appQuery)) pickApp(appQuery)
     if (screen === 'adoption' && apps.length > 0) {
       void loadAdoption(apps.some(app => app.slug === adoptionApp) ? adoptionApp : apps[0].slug)
@@ -442,8 +457,9 @@
 
   onMount(() => {
     void syncRoute(false)
-    void load()
     void loadAuth()
+    if (screen === 'access') loading = false
+    else void load()
   })
 </script>
 
@@ -471,11 +487,11 @@
   </header>
 
   {#if status}<p class="feedback" role={status.kind === 'error' ? 'alert' : 'status'} data-kind={status.kind}>{status.text}</p>{/if}
-  {#if loadError}
+  {#if loadError && screen !== 'access'}
     <div class="feedback" data-kind="error">
       <p role="alert">{loadError}</p>
       <div class="actions">
-        {#if screen !== 'access'}<a href="#/access" class="button secondary">Configurar acesso</a>{/if}
+        <a href="#/access" class="button secondary">Configurar acesso</a>
         <button type="button" class="secondary" disabled={loading} onclick={() => void load()}>Tentar novamente</button>
       </div>
     </div>
@@ -597,22 +613,29 @@
     {:else}
       <section class="form">
         <h2>Entrar</h2>
-        {#if authOptions?.muira}
-          <a class="button" href="/auth/muira/redirect">Entrar com Muira</a>
-        {/if}
-        {#each authOptions?.social ?? [] as provider (provider)}
-          <a class="button" href={`/auth/${provider}/redirect`}>Continuar com {provider === 'google' ? 'Google' : 'GitHub'}</a>
-        {/each}
-        {#if authOptions?.magic}
-          <form onsubmit={requestMagic}>
-            <label for="magic-email">Link por e-mail</label>
-            <input id="magic-email" type="email" autocomplete="email" required bind:value={magicEmail} />
-            <div class="actions form-actions"><button disabled={busy}>Enviar link</button></div>
-          </form>
-          {#if magicSent}<p role="status">Se o e-mail estiver autorizado, o link chega em instantes.</p>{/if}
-        {/if}
-        {#if authOptions && !authOptions.muira && (authOptions.social?.length ?? 0) === 0 && !authOptions.magic}
-          <p>Nenhum login configurado. Use um token de serviço.</p>
+        {#if authLoading}
+          <p role="status">Carregando opções de entrada…</p>
+        {:else if authError}
+          <p class="field-error" role="alert">Não foi possível carregar as opções de entrada.</p>
+          <div class="actions form-actions"><button type="button" class="secondary" onclick={() => void loadAuth()}>Tentar novamente</button></div>
+        {:else}
+          {#if authOptions?.muira}
+            <a class="button" href="/auth/muira/redirect">Entrar com Muira</a>
+          {/if}
+          {#each authOptions?.social ?? [] as provider (provider)}
+            <a class="button" href={`/auth/${provider}/redirect`}>Continuar com {provider === 'google' ? 'Google' : 'GitHub'}</a>
+          {/each}
+          {#if authOptions?.magic}
+            <form onsubmit={requestMagic}>
+              <label for="magic-email">Link por e-mail</label>
+              <input id="magic-email" type="email" autocomplete="email" required bind:value={magicEmail} />
+              <div class="actions form-actions"><button disabled={busy}>Enviar link</button></div>
+            </form>
+            {#if magicSent}<p role="status">Se o e-mail estiver autorizado, o link chega em instantes.</p>{/if}
+          {/if}
+          {#if authOptions && !authOptions.muira && (authOptions.social?.length ?? 0) === 0 && !authOptions.magic}
+            <p>Nenhum login configurado. Use um token de serviço.</p>
+          {/if}
         {/if}
       </section>
     {/if}
