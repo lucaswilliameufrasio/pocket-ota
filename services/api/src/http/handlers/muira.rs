@@ -46,18 +46,12 @@ pub async fn redirect(config: Section<AdminAuth>, session: Session) -> laravel::
         return Ok(denied(&config, "muira"));
     }
 
-    let issuer = config
-        .muira_issuer
-        .as_deref()
-        .unwrap_or_default()
-        .trim_end_matches('/');
+    let issuer = config.muira_issuer.as_deref().unwrap_or_default().trim_end_matches('/');
 
-    let discovery: Discovery = client::get(format!(
-        "{issuer}/.well-known/openid-configuration"
-    ))
-    .accept_json()
-    .await?
-    .json()?;
+    let discovery: Discovery = client::get(format!("{issuer}/.well-known/openid-configuration"))
+        .accept_json()
+        .await?
+        .json()?;
 
     let state = auth::random_token()?;
     let nonce = auth::random_token()?;
@@ -93,8 +87,7 @@ pub async fn callback(
 
     match outcome {
         Ok(Some(email)) => {
-            let session_token =
-                auth::create_session(&email, "muira", config.session_minutes).await?;
+            let session_token = auth::create_session(&email, "muira", config.session_minutes).await?;
 
             Ok(Redirect::to(format!(
                 "{}#/acesso?token={session_token}",
@@ -111,11 +104,7 @@ pub async fn callback(
 }
 
 /// Returns the verified email when the whole exchange checks out.
-async fn complete(
-    config: &AdminAuth,
-    session: &Session,
-    query: CallbackQuery,
-) -> laravel::Result<Option<String>> {
+async fn complete(config: &AdminAuth, session: &Session, query: CallbackQuery) -> laravel::Result<Option<String>> {
     if query.error.is_some() {
         return Ok(None);
     }
@@ -124,13 +113,9 @@ async fn complete(
     let stored_nonce: Option<String> = session.pull("muira.nonce");
     let verifier: Option<String> = session.pull("muira.verifier");
 
-    let (Some(code), Some(state), Some(expected_state), Some(expected_nonce), Some(verifier)) = (
-        query.code,
-        query.state,
-        stored_state,
-        stored_nonce,
-        verifier,
-    ) else {
+    let (Some(code), Some(state), Some(expected_state), Some(expected_nonce), Some(verifier)) =
+        (query.code, query.state, stored_state, stored_nonce, verifier)
+    else {
         return Ok(None);
     };
 
@@ -138,18 +123,12 @@ async fn complete(
         return Ok(None);
     }
 
-    let issuer = config
-        .muira_issuer
-        .as_deref()
-        .unwrap_or_default()
-        .trim_end_matches('/');
+    let issuer = config.muira_issuer.as_deref().unwrap_or_default().trim_end_matches('/');
 
-    let discovery: Discovery = client::get(format!(
-        "{issuer}/.well-known/openid-configuration"
-    ))
-    .accept_json()
-    .await?
-    .json()?;
+    let discovery: Discovery = client::get(format!("{issuer}/.well-known/openid-configuration"))
+        .accept_json()
+        .await?
+        .json()?;
 
     let client_id = config.muira_client_id.clone().unwrap_or_default();
     let client_secret = config.muira_client_secret.clone().unwrap_or_default();
@@ -243,12 +222,10 @@ fn parse_jwks(mut document: serde_json::Value) -> laravel::Result<JwkSet> {
 }
 
 fn callback_url(config: &AdminAuth) -> String {
-    config.muira_redirect_uri.clone().unwrap_or_else(|| {
-        format!(
-            "{}/auth/muira/callback",
-            config.public_url.trim_end_matches('/')
-        )
-    })
+    config
+        .muira_redirect_uri
+        .clone()
+        .unwrap_or_else(|| format!("{}/auth/muira/callback", config.public_url.trim_end_matches('/')))
 }
 
 fn denied(config: &AdminAuth, reason: &str) -> Redirect {

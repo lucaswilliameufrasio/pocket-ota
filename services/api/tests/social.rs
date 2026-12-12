@@ -13,9 +13,11 @@ async fn google_login_with_an_allowed_email_creates_a_session(app: Application) 
 
     let response = app.get("/auth/google/callback").await;
     response.assert_redirect();
-    assert!(response
-        .header("location")
-        .is_some_and(|value| value.contains("#/acesso?token=")));
+    assert!(
+        response
+            .header("location")
+            .is_some_and(|value| value.contains("#/acesso?token="))
+    );
 
     app.assert_database_count("admin_sessions", 1).await;
 }

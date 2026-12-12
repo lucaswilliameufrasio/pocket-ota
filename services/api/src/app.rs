@@ -1,5 +1,5 @@
-use laravel::foundation::ApplicationBuilder;
 use laravel::Application;
+use laravel::foundation::ApplicationBuilder;
 
 use crate::routes;
 

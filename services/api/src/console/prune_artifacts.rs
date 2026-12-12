@@ -41,8 +41,7 @@ pub async fn prune_artifacts(
     let artifacts: Vec<Artifact> = client::get(&url).token(token).send().await?.json()?;
 
     let releases = Release::query().get().await?;
-    let referenced: std::collections::HashSet<&str> =
-        releases.iter().map(|release| release.sha256.as_str()).collect();
+    let referenced: std::collections::HashSet<&str> = releases.iter().map(|release| release.sha256.as_str()).collect();
 
     let now = laravel::now().timestamp().as_second();
     let mut kept = 0;

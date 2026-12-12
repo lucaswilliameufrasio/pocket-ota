@@ -130,16 +130,12 @@ pub async fn signing_key(ota: Section<Ota>) -> laravel::Result<Response> {
     let signer = match Signer::from_config(&ota.signing_key, &ota.signing_key_id) {
         Ok(Some(signer)) => signer,
         Ok(None) => {
-            return Ok(
-                Json(json!({ "message": "Manifest signing is not configured." })).with_status(503)
-            );
+            return Ok(Json(json!({ "message": "Manifest signing is not configured." })).with_status(503));
         }
         Err(error) => {
             tracing::error!(%error, "OTA signing key is invalid");
 
-            return Ok(
-                Json(json!({ "message": "Manifest signing key is invalid." })).with_status(503)
-            );
+            return Ok(Json(json!({ "message": "Manifest signing key is invalid." })).with_status(503));
         }
     };
 

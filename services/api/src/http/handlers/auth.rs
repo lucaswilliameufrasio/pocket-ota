@@ -27,19 +27,13 @@ pub async fn options(config: Section<AdminAuth>) -> Json<serde_json::Value> {
 
 /// Always `204`, whether or not the address is allowed: the endpoint must not
 /// answer "this email exists" to anyone who asks.
-pub async fn request_magic(
-    config: Section<AdminAuth>,
-    Valid(form): Valid<MagicRequest>,
-) -> laravel::Result<NoContent> {
+pub async fn request_magic(config: Section<AdminAuth>, Valid(form): Valid<MagicRequest>) -> laravel::Result<NoContent> {
     if !config.magic_enabled() || !config.allows(&form.email) {
         return Ok(NoContent);
     }
 
     let token = auth::create_magic_token(&form.email, config.magic_minutes).await?;
-    let url = format!(
-        "{}/v1/auth/magic/{token}",
-        config.public_url.trim_end_matches('/')
-    );
+    let url = format!("{}/v1/auth/magic/{token}", config.public_url.trim_end_matches('/'));
     let body = format!(
         "Seu link de acesso ao painel Pocket OTA:\n\n{url}\n\nEle vale por {} minutos e só pode ser usado uma vez.",
         config.magic_minutes
@@ -48,11 +42,7 @@ pub async fn request_magic(
     // The send is best effort from the caller's point of view: a broken mailer
     // must not turn into an account-enumeration oracle.
     if let Err(error) = mail::to(&form.email)
-        .send(
-            Message::new()
-                .subject("Acesso ao painel Pocket OTA")
-                .text(body),
-        )
+        .send(Message::new().subject("Acesso ao painel Pocket OTA").text(body))
         .await
     {
         tracing::error!(%error, email = %form.email, "failed to send magic link");
@@ -61,20 +51,14 @@ pub async fn request_magic(
     Ok(NoContent)
 }
 
-pub async fn consume_magic(
-    config: Section<AdminAuth>,
-    Params(token): Params<String>,
-) -> laravel::Result<Redirect> {
+pub async fn consume_magic(config: Section<AdminAuth>, Params(token): Params<String>) -> laravel::Result<Redirect> {
     let Some(email) = auth::consume_magic_token(&token).await? else {
         return Ok(Redirect::to(format!("{}#/acesso?erro=link", config.admin_url)));
     };
 
     let session = auth::create_session(&email, "magic", config.session_minutes).await?;
 
-    Ok(Redirect::to(format!(
-        "{}#/acesso?token={session}",
-        config.admin_url
-    )))
+    Ok(Redirect::to(format!("{}#/acesso?token={session}", config.admin_url)))
 }
 
 pub async fn me(request: Request) -> laravel::Result<Json<serde_json::Value>> {

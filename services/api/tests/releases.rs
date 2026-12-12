@@ -1,6 +1,6 @@
 use app::models::{AppEntry, StringList};
-use laravel::model::create;
 use laravel::http::client;
+use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::json;
 
@@ -65,11 +65,7 @@ async fn a_release_whose_artifact_is_not_uploaded_is_refused(app: Application) -
     seed_app().await?;
     let http = client::fake().with("artifacts.test/*", 404);
 
-    let response = app
-        .post("/v1/releases")
-        .token(TOKEN)
-        .json(release_body("1.2.0"))
-        .await;
+    let response = app.post("/v1/releases").token(TOKEN).json(release_body("1.2.0")).await;
 
     response.assert_status(422);
     assert_eq!(
@@ -86,11 +82,7 @@ async fn a_release_whose_artifact_is_not_uploaded_is_refused(app: Application) -
 async fn publishing_an_unknown_app_reports_the_field(app: Application) -> laravel::Result<()> {
     let http = client::fake().with("artifacts.test/*", 200);
 
-    let response = app
-        .post("/v1/releases")
-        .token(TOKEN)
-        .json(release_body("1.2.0"))
-        .await;
+    let response = app.post("/v1/releases").token(TOKEN).json(release_body("1.2.0")).await;
 
     response.assert_status(422);
     assert!(
@@ -130,11 +122,7 @@ async fn publishing_republishing_and_removing_a_release_moves_the_manifest(app: 
     seed_app().await?;
     let http = client::fake().with("artifacts.test/*", 200);
 
-    let created = app
-        .post("/v1/releases")
-        .token(TOKEN)
-        .json(release_body("1.2.0"))
-        .await;
+    let created = app.post("/v1/releases").token(TOKEN).json(release_body("1.2.0")).await;
     created.assert_created();
     let id = created.json()["data"]["id"].as_u64().unwrap();
     assert_eq!(created.json()["data"]["publishedBy"], "test-operator");
@@ -153,10 +141,7 @@ async fn publishing_republishing_and_removing_a_release_moves_the_manifest(app: 
     app.assert_database_count("releases", 1).await;
     app.assert_database_count("published_versions", 1).await;
 
-    app.delete(format!("/v1/releases/{id}"))
-        .token(TOKEN)
-        .await
-        .assert_ok();
+    app.delete(format!("/v1/releases/{id}")).token(TOKEN).await.assert_ok();
 
     // Deleting the release is the rollback: the manifest stops offering it, but
     // the version stays recorded so devices still running it keep reporting.

@@ -64,11 +64,7 @@ pub async fn index(
         query = query.filter(Release::channel.eq(channel));
     }
 
-    let releases = query
-        .order_by(Release::published_at.desc())
-        .limit(100)
-        .get()
-        .await?;
+    let releases = query.order_by(Release::published_at.desc()).limit(100).get().await?;
     let data: Vec<_> = releases
         .iter()
         .map(|release| release.present(&ota.artifacts_base))
@@ -77,10 +73,7 @@ pub async fn index(
     Ok(Json(json!({ "data": data })))
 }
 
-pub async fn store(
-    ota: Section<Ota>,
-    Valid(form): Valid<NewRelease>,
-) -> laravel::Result<Response> {
+pub async fn store(ota: Section<Ota>, Valid(form): Valid<NewRelease>) -> laravel::Result<Response> {
     let channel = form.channel.clone().unwrap_or_else(|| "stable".into());
 
     let mut errors = InvalidInput::new();
@@ -89,7 +82,10 @@ pub async fn store(
     // never create a phantom app whose manifest no client would read.
     match AppEntry::query().filter(AppEntry::slug.eq(&form.app)).first().await? {
         None => {
-            errors.add("app", "App não cadastrado. Cadastre o app antes de publicar uma release.");
+            errors.add(
+                "app",
+                "App não cadastrado. Cadastre o app antes de publicar uma release.",
+            );
         }
         Some(entry) => {
             if !entry.platforms.has(&form.platform) {
@@ -116,12 +112,10 @@ pub async fn store(
 
     // Publishing a release whose artifact was never uploaded would hand the
     // client a 502; check the artifact plane before accepting the row.
-    let probe = format!(
-        "{}/artifacts/{}",
-        ota.probe_base().trim_end_matches('/'),
-        form.sha256
-    );
-    let uploaded = client::head(&probe).await.map(|response| response.status().is_success());
+    let probe = format!("{}/artifacts/{}", ota.probe_base().trim_end_matches('/'), form.sha256);
+    let uploaded = client::head(&probe)
+        .await
+        .map(|response| response.status().is_success());
 
     if !uploaded.unwrap_or(false) {
         return Ok(Json(json!({

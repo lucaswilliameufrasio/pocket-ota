@@ -47,9 +47,7 @@ fn verifying_key() -> VerifyingKey {
 /// Rebuild the signed payload from the response alone, the way an independent
 /// client does. If the server changes the layout, this stops verifying.
 fn payload_from(body: &Value) -> String {
-    let notes_hash = hex::encode(Sha256::digest(
-        body["notes"].as_str().unwrap().as_bytes(),
-    ));
+    let notes_hash = hex::encode(Sha256::digest(body["notes"].as_str().unwrap().as_bytes()));
 
     format!(
         "pocket-ota/1\napp={}\nplatform={}\nchannel={}\nversion={}\nsha256={}\nsize={}\nminNative={}\nmandatory={}\nnotes={}\npublishedAt={}\n",
@@ -67,9 +65,7 @@ fn payload_from(body: &Value) -> String {
 }
 
 fn signature_of(body: &Value) -> Signature {
-    let raw = STANDARD
-        .decode(body["signature"]["value"].as_str().unwrap())
-        .unwrap();
+    let raw = STANDARD.decode(body["signature"]["value"].as_str().unwrap()).unwrap();
 
     Signature::from_slice(&raw).unwrap()
 }
@@ -98,10 +94,7 @@ async fn the_manifest_is_signed_over_its_identity_fields(app: Application) -> la
     assert_eq!(body["signature"]["alg"], "ed25519");
     assert_eq!(
         body["url"],
-        format!(
-            "http://artifacts.test/artifacts/{}",
-            "ab".repeat(32)
-        )
+        format!("http://artifacts.test/artifacts/{}", "ab".repeat(32))
     );
 
     verifying_key()
@@ -170,14 +163,11 @@ async fn an_unknown_app_is_404_and_an_undeclared_channel_is_422(app: Application
 
 #[laravel::test]
 async fn the_public_key_endpoint_matches_the_signing_key(app: Application) -> laravel::Result<()> {
-    app.get("/v1/signing-key")
-        .await
-        .assert_ok()
-        .assert_json(json!({
-            "kid": "k-test",
-            "alg": "ed25519",
-            "publicKey": STANDARD.encode(verifying_key().to_bytes()),
-        }));
+    app.get("/v1/signing-key").await.assert_ok().assert_json(json!({
+        "kid": "k-test",
+        "alg": "ed25519",
+        "publicKey": STANDARD.encode(verifying_key().to_bytes()),
+    }));
 
     Ok(())
 }
