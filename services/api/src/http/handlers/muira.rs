@@ -201,10 +201,7 @@ async fn verify_id_token(
         return Err(laravel::Error::msg("id_token has no kid"));
     };
 
-    let jwks: JwkSet = client::get(&discovery.jwks_uri)
-        .accept_json()
-        .await?
-        .json()?;
+    let jwks = parse_jwks(client::get(&discovery.jwks_uri).accept_json().await?.json()?)?;
 
     let Some(jwk) = jwks.find(&kid) else {
         return Err(laravel::Error::msg("unknown kid in the JWKS"));
@@ -229,6 +226,22 @@ async fn verify_id_token(
     Ok(data.claims)
 }
 
+/// Muira publishes ML-DSA keys as `kty: "AKP"`, which `JwkSet` cannot
+/// deserialize: one unknown key would fail the whole set. Keys we cannot use
+/// are dropped first (RFC 7517 §5).
+fn parse_jwks(mut document: serde_json::Value) -> laravel::Result<JwkSet> {
+    if let Some(keys) = document.get_mut("keys").and_then(serde_json::Value::as_array_mut) {
+        keys.retain(|key| {
+            matches!(
+                key.get("kty").and_then(serde_json::Value::as_str),
+                Some("RSA" | "EC" | "oct" | "OKP")
+            )
+        });
+    }
+
+    Ok(serde_json::from_value(document)?)
+}
+
 fn callback_url(config: &AdminAuth) -> String {
     config.muira_redirect_uri.clone().unwrap_or_else(|| {
         format!(
@@ -240,4 +253,63 @@ fn callback_url(config: &AdminAuth) -> String {
 
 fn denied(config: &AdminAuth, reason: &str) -> Redirect {
     Redirect::to(format!("{}#/acesso?erro={reason}", config.admin_url))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn rsa_key(kid: &str) -> serde_json::Value {
+        json!({
+            "kty": "RSA",
+            "alg": "RS256",
+            "use": "sig",
+            "kid": kid,
+            "n": "sXchDaQebHnPiGvyDOAT4saGEUetSyo9MKLOoWFsueri23bOdgWp4Dy1WlUzewbgBHod5pcM9H95GQRV3JDXboIRROSBigeC5yjU1hGzHHyXss8UDprecbAYxknTcQkhslANGRUZmdTOQ5qTRsLAt6BTYuyvVRdhS8exSZEy_c4gs_7svlJJQ4H9_NxsiIoLwAEk7-Q3UXERGYw_75IDrGA84-lA_-Ct4eTlXHBIY2EaV7t7LjJaynVJCpkv4LKjTTAumiGUIuQhrNhZLuF_RJLqHpM2kgWFLU7-VTdL1VbC2tejvcI2BlMkEpk1BzBZI0KQB0GaDWFLN-aEAw3vRw",
+            "e": "AQAB"
+        })
+    }
+
+    fn akp_key(kid: &str) -> serde_json::Value {
+        json!({
+            "kty": "AKP",
+            "alg": "ML-DSA-44",
+            "use": "sig",
+            "kid": kid,
+            "pub": "AAAA"
+        })
+    }
+
+    #[test]
+    fn unfiltered_akp_key_breaks_the_set() {
+        let document = json!({ "keys": [akp_key("pq"), rsa_key("rsa")] });
+
+        assert!(serde_json::from_value::<JwkSet>(document).is_err());
+    }
+
+    #[test]
+    fn ignores_akp_keys_and_keeps_rsa() {
+        let document = json!({ "keys": [akp_key("pq"), rsa_key("rsa"), akp_key("pq2")] });
+
+        let jwks = parse_jwks(document).unwrap();
+
+        assert_eq!(jwks.keys.len(), 1);
+        let rsa = jwks.find("rsa").unwrap();
+        assert_eq!(rsa.common.key_algorithm, Some(KeyAlgorithm::RS256));
+        assert!(DecodingKey::from_jwk(rsa).is_ok());
+        assert!(jwks.find("pq").is_none());
+    }
+
+    #[test]
+    fn ignores_keys_without_kty() {
+        let document = json!({ "keys": [{ "kid": "x" }, rsa_key("rsa")] });
+
+        assert_eq!(parse_jwks(document).unwrap().keys.len(), 1);
+    }
+
+    #[test]
+    fn rejects_document_without_keys() {
+        assert!(parse_jwks(json!({ "other": [] })).is_err());
+    }
 }
