@@ -18,11 +18,7 @@ pub fn hash_token(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 
-pub async fn create_session(
-    email: &str,
-    provider: &str,
-    minutes: i64,
-) -> laravel::Result<String> {
+pub async fn create_session(email: &str, provider: &str, minutes: i64) -> laravel::Result<String> {
     let token = random_token()?;
     let now = laravel::now();
 

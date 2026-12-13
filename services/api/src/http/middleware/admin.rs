@@ -9,17 +9,12 @@ use crate::support::auth;
 /// Reads of the manifest and of the public key stay open; they are what devices
 /// and operators need before they have a secret of their own.
 #[middleware]
-pub async fn require_admin(
-    ota: Section<Ota>,
-    request: Request,
-    next: Next,
-) -> laravel::Result<Response> {
+pub async fn require_admin(ota: Section<Ota>, request: Request, next: Next) -> laravel::Result<Response> {
     let presented = request.bearer_token().unwrap_or("");
 
     // The static token stays for CI and local scripts. A human session is the
     // bearer token issued by the login flows, stored hashed in the database.
-    let static_ok = !ota.admin_token.is_empty()
-        && constant_time_eq(presented.as_bytes(), ota.admin_token.as_bytes());
+    let static_ok = !ota.admin_token.is_empty() && constant_time_eq(presented.as_bytes(), ota.admin_token.as_bytes());
 
     if !static_ok && auth::resolve_session(presented).await?.is_none() {
         return Err(laravel::abort_with(401, "invalid bearer token"));
